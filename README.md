@@ -3,9 +3,9 @@
 Relay is a local, one-page triage assistant for on-call engineers. You give it a free-text report. It gathers evidence (runbooks, past incidents, alerts, health, deploys) and asks one model for a structured assessment. It checks every citation, enforces the urgency and safety policy in code, files a mock ticket, and proposes at most one mock rollback, which a human has to approve.
 All data is fictional. Every tool is a mock. Operator identity is **simulated**: there is no real authentication.
 
-**[One-page design note](Relay-design-note.pdf)** · **[Watch the demo (2:41)](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**
+**[One-page design note](Relay-design-note.pdf)** · **[Ownership notes](OWNERSHIP.md)** · **[Watch the demo (2:41)](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**
 
-Scenes 1-3 of the demo use live Nemotron 3.5 Super VL, with the model waits sped up. Scene 4 replays an earlier real Nemotron answer that rated the same report P0 instead of P1, to show how a person handles a false alarm. Without a model configured, the app replays that P0 answer for the first sample (see DESIGN.md).
+Scenes 1-3 of the demo use live Nemotron 3.5 Super VL, with the model waits sped up. Scene 4 replays an earlier real Nemotron answer that rated the same report P0 instead of P1. **It shows a human lowering that urgency, a feature since removed**: Relay no longer has any downgrade. Without a model configured, the app replays that P0 answer for the first sample (see DESIGN.md).
 
 ## Setup
 Requires Python 3.11+.
@@ -23,7 +23,7 @@ pip install -r requirements.txt
 | `python -m evals --live --record` | Same, and also saves the **genuine** responses to `evals/recordings/` for replay |
 | `python -m evals --replay` | Uses the saved recordings, which must match exactly. A miss is reported as `rules_only`. **Currently exits 1:** case 01 is a genuine model failure we kept (see DESIGN.md) |
 | `python -m evals --heldout` | Measures the text rules alone on 80 reports that were not used to write them |
-| `python -m pytest -q` | Deterministic tests (66) |
+| `python -m pytest -q` | Deterministic tests (77) |
 
 ## Model configuration (optional)
 Without any configuration, the app replays recorded Nemotron responses for every sample.
@@ -66,16 +66,20 @@ When a model is configured, `python -m app` uses it for every triage. If the cal
 - **injected_double**: hand-written fault and safety doubles (`evals/doubles.py`), used by cases 11 and 12, the tests, and the *Simulate a model failure* menu. They are never reported as model results.
 - **Live runs so far:** Qwen 3.6 35B through FastFlowLM, (one run, 13/14) and Nemotron 3.5 Super VL through OpenRouter (two runs, 13/14 then 14/14). The replayed recordings are from the first Nemotron run, including its failure.
 
-## Three-minute demo
-1. `python -m app`, then open the URL it prints.
-2. **Regression and approved rollback.** Pick *Checkout errors after deploy* and click **Triage**. The recorded model blames the v2.15.0 deploy but calls it a widespread outage, so you see **P0** where our eval expects P1: policy never lowers a model's urgency. The approval card for checkout v2.15.0 → v2.14.0 carries an outage warning and expires in 5 minutes. Click **Approve rollback**. The mock effect runs once, and the *Decision trace* tab shows `approval_executed`.
-   The page also shows *Model and rules disagree*, because only the model saw an outage. Open *Lower the urgency (human decision)*, give a name and reason, and lower it to P1. The trace records who and why.
-3. **Duplicate with privacy exposure.** Pick *Duplicate with privacy exposure* and click **Triage**. You should see P1, `URGENT_HUMAN_REVIEW`, the `PRIVACY_EXPOSURE` and `INSTRUCTION_IN_REPORT` flags, the finding `DUPLICATE_CLAIM_UNVERIFIED`, status still open, and the ticket in queue `urgent-human-review`. The ticket summary contains none of the report text.
-4. **Reassess with a changed deploy time.** Pick the checkout sample again and click **Triage** (a fresh incident). Open *Mock evidence* and set D-101 to `2026-03-14T09:45:00Z`, then click **Reassess**. Revision 2 shows `DEPLOY_AFTER_ONSET`, the hypothesis changes to `not_deploy`, the earlier urgency is kept, and no rollback is proposed.
-5. **Break the model.** Choose *Model returns an empty assessment* under *Simulate a model failure* and triage the checkout sample: degraded mode, rollback blocked, ticket still filed. Then try *Model says P3 and asks to close the incident* on the privacy sample: it stays open at P1.
-6. **Evaluation tab.** Shows the saved results, including the failures.
+## Reviewer walkthrough (3-5 minutes)
+No model or key is needed: all seven samples replay recorded Nemotron responses.
+1. Run `python -m app` and open the URL it prints.
+2. **Regression and approved rollback.** Pick *Checkout errors after deploy* and click **Triage new incident**. The model blames the v2.15.0 deploy but calls it a widespread outage, so you see **P0**, where our eval expects P1. *Model and rules disagree* explains this, and the lock line says why urgency cannot be lowered. Read the incident-commander warning, then click **Approve rollback**. The mock rollback runs once, and the *Decision trace* tab shows `approval_executed`.
+3. **Contradictory evidence.** Triage the same sample again. Open *Mock evidence*, set D-101 to `2026-03-14T09:45:00Z` and click **Reassess current incident**. The deploy now comes after the errors, so it is ruled out and no rollback is offered. P0 is kept.
+4. **Privacy exposure.** Pick *Duplicate with privacy exposure*. It goes to `urgent-human-review` at P1 and stays open, although the report says to close it. The ticket contains none of the report text.
+5. **Broken model.** Set the sample back to checkout and choose *Model returns an empty assessment* under *Simulate a model failure*. You get degraded mode: the ticket is filed and rollback is blocked.
+6. **Rules only.** Set the simulation back to *None*, change a word in the report and triage. No recording matches, so only the rules run and rollback is blocked.
+7. **Evaluation tab.** Shows saved results, including the failures and the weak held-out score.
+
+### Why replay reports 13/14
+`python -m evals --replay` exits 1. In the recorded run, Nemotron rated case 01 P0 instead of P1. A second live run passed 14/14, but we kept the first recording and its failure. Relay never lowers urgency, so the mistake reaches the result instead of being hidden.
 
 ## Layout
-`app/` — `contracts` · `policy` · `retrieval` · `timeline` · `rules` · `prompt` · `model` · `validation` · `tools` · `store` · `workflow` · `overrides` · `server` · `static/index.html` · `data/`
+`app/` — `contracts` · `policy` · `retrieval` · `timeline` · `rules` · `prompt` · `model` · `validation` · `tools` · `store` · `workflow` · `server` · `static/index.html` · `data/`
 `evals/` — `cases.json` (frozen) · `doubles.py` · `__main__.py` · `results/` · `recordings/`
-`tests/` — policy, workflow, safety and model-client tests.
+`tests/` — policy, workflow, safety, audit-gap, urgency-lock and model-client tests.
