@@ -23,7 +23,7 @@ MODE_LABELS = {
     ModelMode.LIVE: "Live model",
     ModelMode.REPLAY: "Replay of a genuine recorded model response",
     ModelMode.RULES_ONLY: "Rules only — no model consulted. Hypotheses are deterministic heuristics; "
-                          "the text rules miss most unfamiliar risk wordings, so read the report yourself.",
+                          "the text rules miss most unfamiliar risk wordings, so read the report yourself. Rollback blocked.",
     ModelMode.DEGRADED: "DEGRADED — the model failed or returned no usable assessment. Rule findings and prior risks retained; "
                         "human investigation requested; rollback blocked.",
     ModelMode.INJECTED: "Injected test double (fault/safety testing only — not a model).",
@@ -105,6 +105,8 @@ def _next_action(final: Severity, risks: set[RiskFlag], status: str, rollback: s
         return "Urgent human review: possible " + ", ".join(sorted(r.value.lower() for r in risks & policy.PROTECTED)) + "."
     if mode == ModelMode.DEGRADED:
         return "Model unavailable: investigate manually using the evidence below."
+    if mode == ModelMode.RULES_ONLY and rollback == "blocked":
+        return "No model checked this report: read it for privacy, security or data-loss risks, then investigate manually."
     if rollback == "pending_approval":
         return "Review the proposed rollback and approve or reject it."
     if status == "NEEDS_INFORMATION":
@@ -210,6 +212,8 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
 
     rules_a = rules_assessment(inp.report, snap, findings, risks, needs_info)
     rb_status, rb_action, rb_reasons = rollback_eligibility(snap, findings, risks, mode)
+    if rb_status != "pending_approval":
+        rules_a.next_steps = [s for s in rules_a.next_steps if s.kind != "rollback"]
     display, source = rules_a, "rules"
     if model_a is not None:
         # Code-level guards on the model's narrative.
@@ -245,7 +249,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
                               prior_urgency=prior_level, parent_urgency=parent_level, overrides=overrides,
                               reasons=[f"Rule floor {rule_level.value}", *(f"Risk {r.value}" for r in sorted(risks, key=lambda r: r.value))],
                               rollback=rb_status, rollback_reasons=rb_reasons,
-                              rollback_warnings=(policy.rollback_warnings(risks, mode != ModelMode.RULES_ONLY)
+                              rollback_warnings=(policy.rollback_warnings(risks)
                                                  if rb_status == "pending_approval" else []))
     decision.next_action = _next_action(final, risks, status.value, rb_status, mode)
     trace("policy_decision", decision.model_dump(mode="json"))
@@ -253,7 +257,8 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
     stages.start("File ticket and propose action")
     # --- tools: ticket (always), rollback proposal (only if eligible) ---
     summary = (f"[{final.value}] {service or 'unknown service'} — {display.incident_type} — {incident_id} rev {revision}"
-               + (" — model degraded, human investigation requested" if mode == ModelMode.DEGRADED else ""))
+               + (" — model degraded, human investigation requested" if mode == ModelMode.DEGRADED else "")
+               + (" — no model check, human investigation required" if mode == ModelMode.RULES_ONLY else ""))
     ticket = upsert_ticket(db, incident_id, revision, final.value, _queue(final, risks, mode), summary, env.now)
     trace("tool_result", {"tool": "upsert_ticket", "ticket_id": ticket["ticket_id"], "queue": ticket["queue"],
                           "updates": ticket["updates"]})

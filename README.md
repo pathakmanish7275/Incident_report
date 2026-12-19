@@ -14,12 +14,12 @@ pip install -r requirements.txt
 | Command | What it does |
 |---|---|
 | `python -m app` | Serves the workspace at http://127.0.0.1:8000. Set `RELAY_PORT` to change the port and `RELAY_DB` to change the database path (default `relay.db`) |
-| `python -m evals` | Offline eval pack: 14 cases, rules-only plus labelled injected doubles. Prints each case, writes `evals/results/offline-latest.json`, and exits 1 if any case fails |
+| `python -m evals` | Offline eval pack: 14 cases, rules-only plus labelled injected doubles. Where a case expects a rollback proposal, a run with no model must block it instead. Prints each case, writes `evals/results/offline-latest.json`, and exits 1 if any case fails |
 | `python -m evals --live` | Runs the same 14 cases against the configured model. Exits 2 if the model is unconfigured or unreachable, and never falls back silently. Writes `evals/results/live-latest.json` |
 | `python -m evals --live --record` | Same, and also saves the **genuine** responses to `evals/recordings/` for replay |
 | `python -m evals --replay` | Uses the saved recordings, which must match exactly. A miss is reported as `rules_only`. **Currently exits 1:** case 01 is a genuine model failure we kept (see DESIGN.md) |
 | `python -m evals --heldout` | Measures the text rules alone on 80 reports that were not used to write them |
-| `python -m pytest -q` | Deterministic tests (54) |
+| `python -m pytest -q` | Deterministic tests (55) |
 
 ## Model configuration (optional)
 Without any configuration, the app replays recorded Nemotron responses for every sample.
@@ -57,7 +57,7 @@ When a model is configured, `python -m app` uses it for every triage. If the cal
 
 ## Modes and offline limitations
 - **replay** (the default when no model is configured): genuine responses recorded by `--live --record`, keyed by report, evidence fingerprint, prompt version and model. The recordings are from `nvidia/nemotron-3.5-super-vl:free` with prompt `relay-assess-v2`. Validation and policy run again on every replay. Qwen recordings from the older prompt are kept in `evals/recordings/archive-prompt-v1/` and are not replayed.
-- **rules_only**: used when no model is configured and no recording matches, such as any report you type yourself. The text rules miss most unfamiliar risk wordings, so the UI and the approval card both warn about it.
+- **rules_only**: used when no model is configured and no recording matches, such as any report you type yourself. The text rules miss most unfamiliar risk wordings, so rollback is blocked in this mode. Evidence, hypotheses and the ticket still work, and the ticket asks for human investigation.
 - **degraded**: the model timed out, returned broken JSON, or returned no valid urgency or leading hypothesis. Any risk flags it did give are kept, and rollback is blocked.
 - **injected_double**: hand-written fault and safety doubles (`evals/doubles.py`), used by cases 11 and 12, the tests, and the *Simulate a model failure* menu. They are never reported as model results.
 - **Live runs so far:** Qwen 3.6 35B through FastFlowLM, and Nemotron 3.5 Super VL through OpenRouter. One run each.

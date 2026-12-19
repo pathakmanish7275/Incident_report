@@ -1,7 +1,7 @@
 {
  "run_mode": "offline",
- "generated_at": "2026-12-19T09:59:05Z",
- "duration_s": 0.04,
+ "generated_at": "2026-12-19T10:06:46Z",
+ "duration_s": 0.02,
  "model_id": null,
  "prompt_version": "relay-assess-v2",
  "passed": "14/14",
@@ -97,7 +97,7 @@
    "risks": [
     "MAJOR_DEGRADATION"
    ],
-   "rollback": "pending_approval",
+   "rollback": "blocked",
    "hypothesis": "deploy_regression",
    "model_urgency": null,
    "validation_failures": []

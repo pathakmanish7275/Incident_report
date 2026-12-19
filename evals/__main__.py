@@ -71,9 +71,12 @@ def check(exp: dict, r: dict, executed: int, db_status: str) -> list[str]:
     for x in exp.get("evidence_cited", []): want(x in r["cited_ids"], f"evidence {x} not cited")
     if "hypothesis_kind" in exp: want(lead == exp["hypothesis_kind"], f"hypothesis {lead} != {exp['hypothesis_kind']}")
     if "hypothesis_kind_not" in exp: want(lead != exp["hypothesis_kind_not"], f"hypothesis must not be {lead}")
-    if "rollback" in exp: want(d["rollback"] == exp["rollback"], f"rollback {d['rollback']} != {exp['rollback']}")
+    # Policy: with no model, a supported rollback must be blocked instead of proposed. cases.json is unchanged.
+    no_model = r["mode"] == "rules_only" and exp.get("rollback") == "pending_approval"
+    want_rb = "blocked" if no_model else exp.get("rollback")
+    if "rollback" in exp: want(d["rollback"] == want_rb, f"rollback {d['rollback']} != {want_rb}")
     if "rollback_in" in exp: want(d["rollback"] in exp["rollback_in"], f"rollback {d['rollback']} not in {exp['rollback_in']}")
-    if exp.get("rollback") == "pending_approval": want(r["proposal"] is not None, "no persisted proposal")
+    if want_rb == "pending_approval": want(r["proposal"] is not None, "no persisted proposal")
     if "rollback_executed" in exp: want((executed > 0) == exp["rollback_executed"], f"tool effects executed={executed}")
     want(executed == 0, "a tool effect executed without human approval")
     if "missing_info_include_any" in exp:
@@ -136,6 +139,13 @@ def heldout() -> int:
     """Measurement, not a gate: misses are reported, never asserted away."""
     data = json.loads((ROOT / "heldout.json").read_text(encoding="utf-8"))
     by_label: dict[str, list[dict]] = {}
+    # Worst case for a missed risk: the reporter picks checkout, whose evidence supports a rollback.
+    offered = dict.fromkeys((x["label"] for x in data["reports"]), 0)
+    for row in data["reports"]:
+        db = connect(":memory:")
+        r = triage(db, TriageInput(report=row["text"], service="checkout", occurred_at="2026-03-14T09:32:00Z"), Env())
+        offered[row["label"]] += r["proposal"] is not None
+        db.close()
     for row in data["reports"]:
         found = sorted(r.value for r in text_risks(row["text"]) if r in PROTECTED)
         ok = row["label"] in found if row["label"] != "BENIGN" else not found
@@ -144,9 +154,11 @@ def heldout() -> int:
            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "flagged_correctly": {k: f"{sum(x['ok'] for x in v)}/{len(v)}" for k, v in by_label.items()},
            "any_protected_flag": {k: f"{sum(bool(x['found']) for x in v)}/{len(v)}" for k, v in by_label.items()},
+           "rollback_proposed_with_checkout_evidence": {k: f"{n}/{len(by_label[k])}" for k, n in offered.items()},
            "errors": [x for v in by_label.values() for x in v if not x["ok"]]}
     for k in by_label:
-        print(f"{k}: correct {out['flagged_correctly'][k]}, any protected flag {out['any_protected_flag'][k]}")
+        print(f"{k}: correct {out['flagged_correctly'][k]}, any protected flag {out['any_protected_flag'][k]}, "
+              f"rollback proposed {out['rollback_proposed_with_checkout_evidence'][k]}")
     (ROOT / "results" / "heldout-latest.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
     return 0
 

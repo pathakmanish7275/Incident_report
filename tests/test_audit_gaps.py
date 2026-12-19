@@ -1,5 +1,6 @@
 """Regression tests for the safety gaps found in the external audit. Doubles are labelled, never model results."""
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,14 +65,25 @@ def test_ordinary_reports_are_not_protected(text):
 
 
 def test_outage_rollback_is_allowed_but_warns(db):
-    d = triage(db, checkout(report="Checkout down globally"))["decision"]
+    d = triage(db, checkout(report="Checkout down globally"), Env(client=by_name("supported_regression")))["decision"]
     assert d["final_urgency"] == "P0" and d["rollback"] == "pending_approval"
     assert any("Widespread outage" in w for w in d["rollback_warnings"])
 
 
-def test_rules_only_rollback_warns_that_no_model_checked(db):
-    d = triage(db, checkout())["decision"]
-    assert d["rollback"] == "pending_approval" and any("No model checked" in w for w in d["rollback_warnings"])
+def test_rules_only_never_proposes_rollback_but_still_triages(db):
+    r = triage(db, checkout())
+    assert r["mode"] == "rules_only" and r["decision"]["rollback"] == "blocked" and r["proposal"] is None
+    assert any("no model checked" in x for x in r["decision"]["rollback_reasons"])
+    assert db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    assert not any(s["kind"] == "rollback" for s in r["assessment"]["next_steps"])
+    assert "human investigation" in r["ticket"]["summary"] and r["evidence"]
+    assert r["assessment"]["leading_hypothesis"]["kind"] == "deploy_regression"
+
+
+def test_no_heldout_report_gets_a_rollback_without_a_model(db):
+    rows = json.loads((Path(__file__).parent.parent / "evals" / "heldout.json").read_text(encoding="utf-8"))["reports"]
+    for row in rows:
+        assert triage(db, checkout(report=row["text"]))["proposal"] is None, row["text"]
 
 
 def test_stages_are_measured_in_order(db):

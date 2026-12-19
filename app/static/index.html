@@ -247,8 +247,8 @@ function evalCard(e) {
   const title = el("h2", {}, `${e.run_mode} · ${e.model_id || "no model"}`);
   const meta = el("div", {class: "mute"}, `${e.file} · ${e.generated_at}` + (e.prompt_version ? " · " + e.prompt_version : ""));
   if (!e.cases) return el("section", {class: "card"}, title, meta, el("p", {}, "Text rules alone, on reports that were not used to write them. " + e.source),
-    el("table", {}, el("thead", {}, el("tr", {}, ["Category", "Correct", "Any protected flag"].map(x => el("th", {}, x)))),
-      el("tbody", {}, Object.keys(e.flagged_correctly).map(k => el("tr", {}, el("td", {}, k), el("td", {}, e.flagged_correctly[k]), el("td", {}, e.any_protected_flag[k]))))),
+    el("table", {}, el("thead", {}, el("tr", {}, ["Category", "Correct", "Any protected flag", "Rollback proposed (checkout evidence, no model)"].map(x => el("th", {}, x)))),
+      el("tbody", {}, Object.keys(e.flagged_correctly).map(k => el("tr", {}, el("td", {}, k), el("td", {}, e.flagged_correctly[k]), el("td", {}, e.any_protected_flag[k]), el("td", {}, e.rollback_proposed_with_checkout_evidence[k]))))),
     el("details", {}, el("summary", {}, `Errors (${e.errors.length})`), el("ul", {}, e.errors.map(x => el("li", {}, `${x.label}: ${x.text}`)))));
   return el("section", {class: "card"}, title, meta, el("div", {class: "next"}, e.passed + " passed"),
     el("ul", {}, Object.entries(e.metrics_by_mode).map(([m, v]) => el("li", {}, `${m} (${v.cases.length} cases): correct urgency ${v.correct_urgency}, missed protected ${v.missed_protected}, unnecessary escalations ${v.unnecessary_escalations}`))),

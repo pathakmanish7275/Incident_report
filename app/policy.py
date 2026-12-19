@@ -100,15 +100,12 @@ def rule_floor(report: str, risks: set[RiskFlag], has_error_signal: bool) -> Sev
     return floor
 
 
-def rollback_warnings(risks: set[RiskFlag], model_checked: bool) -> list[str]:
+def rollback_warnings(risks: set[RiskFlag]) -> list[str]:
     """Shown on the approval card. These inform the human; the blocks live in rules.rollback_eligibility."""
     out = []
     if RiskFlag.WIDESPREAD_OUTAGE in risks:
         out.append("Widespread outage: confirm with the incident commander before approving. A rollback may be the right fix, "
                    "but a wrong one could prolong the outage.")
-    if not model_checked:
-        out.append("No model checked this report. Read it yourself for privacy, security or data-loss risks; "
-                   "the text rules miss most unfamiliar wordings (see the held-out results under Evaluation).")
     return out
 
 

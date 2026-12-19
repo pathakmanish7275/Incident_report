@@ -53,6 +53,9 @@ def rollback_eligibility(snapshot: EvidenceSnapshot, findings: list[Finding], ri
         blocks.append("Blocked: protected risk (" + ", ".join(sorted(r.value for r in risks & PROTECTED)) + ").")
     if mode == ModelMode.DEGRADED:
         blocks.append("Blocked: assessment degraded (model failed); human investigation required.")
+    if mode == ModelMode.RULES_ONLY:
+        blocks.append("Blocked: no model checked this report, and the text rules alone miss most unfamiliar risk wordings; "
+                      "human investigation required.")
     contradictions = [f for f in findings if f.contradiction]
     if contradictions:
         blocks.append("Blocked: unresolved contradictory evidence (" + ", ".join(f.code for f in contradictions) + ").")

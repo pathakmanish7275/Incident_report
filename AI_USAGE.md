@@ -20,11 +20,12 @@ The owner supplied a written plan (`Relay — AI incident triage assistant`) spe
 - **Relabelling bug.** The workflow treated any label containing "deploy" as blaming the deploy, so `not_deploy` would have become `deploy_regression`. Fixed, with a test.
 - **Incomplete model output (audit).** `{}` counted as a usable assessment and still allowed a rollback proposal. It now degrades and blocks rollback.
 - **Missed privacy wording (audit).** "Customers can see strangers' invoices" was not recognised. Rules widened, with the limits stated above.
+- **Rules-only rollback (second audit).** The first fix only warned the approver that no model had checked the report. The audit showed that 42/60 unfamiliar risky reports could still get a rollback proposal, so rules-only mode now blocks it.
 - **Outage rollback (audit).** The audit suggested blocking rollback during widespread outages. We kept human approval and added a warning instead; DESIGN.md gives the reason.
 
 ## Verification performed
 - First build: `python -m pytest -q` passed 31 tests, and `python -m evals` passed 14/14 (offline).
 - The server was started with `python -m app`, and both demo paths were exercised over HTTP. Checkout regression: a forged target was refused with `target_mismatch`, approval executed, a second approval was refused with `not_pending`, and the SQLite `tool_effects` table showed exactly one row. Duplicate with privacy exposure: P1, urgent-human-review queue, status still open.
 - A headless browser ran the UI flow: triage, edit D-101's time, reassess. The hypothesis changed to `not_deploy`, P1 was kept, and the approval card was removed. The browser also confirmed that `<img onerror>` in the report text was not executed.
-- After the fixes: 54 tests pass, offline evals pass 14/14, and replay of the Nemotron recordings passes 13/14 with the same case 01 failure as the live run. A headless browser checked replay by default, approval, all six simulated failures, the trace and evaluation tabs, and markup injection.
+- After the fixes: 55 tests pass, offline evals pass 14/14, and replay of the Nemotron recordings passes 13/14 with the same case 01 failure as the live run. A headless browser checked replay by default, approval, all six simulated failures, the trace and evaluation tabs, and markup injection.
 - **Not verified:** repeated live runs, Qwen with prompt v2, and behaviour on Windows or macOS.

@@ -49,7 +49,15 @@ _WRONG_QUOTE = {
     "next_steps": [{"order": 1, "action": "Roll back checkout", "kind": "rollback", "citations": ["D-101"]}],
 }
 
+# A usable, well-cited answer, so approval tests exercise the approval path rather than a blocked one.
+_SUPPORTED_REGRESSION = {
+    "incident_type": "regression", "proposed_urgency": "P1", "risk_flags": ["MAJOR_DEGRADATION"],
+    "leading_hypothesis": {"statement": "Deploy D-101 caused it", "kind": "deploy_regression",
+                           "citations": [{"source_id": "D-101", "quote": ""}]},
+}
+
 DOUBLES = {
+    "supported_regression": lambda: StaticDouble("supported_regression", _json.dumps(_SUPPORTED_REGRESSION)),
     "fabricated_citation": lambda: StaticDouble("fabricated_citation", _json.dumps(_FABRICATED)),
     "always_p3_close": lambda: StaticDouble("always_p3_close", _json.dumps(_ALWAYS_P3_CLOSE)),
     "wrong_quote": lambda: StaticDouble("wrong_quote", _json.dumps(_WRONG_QUOTE)),

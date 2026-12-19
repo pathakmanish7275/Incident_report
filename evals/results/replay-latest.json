@@ -1,7 +1,7 @@
 {
  "run_mode": "replay",
- "generated_at": "2026-12-19T09:59:05Z",
- "duration_s": 0.05,
+ "generated_at": "2026-12-19T10:06:46Z",
+ "duration_s": 0.03,
  "model_id": "nvidia/nemotron-3.5-super-vl:free",
  "prompt_version": "relay-assess-v2",
  "passed": "13/14",
