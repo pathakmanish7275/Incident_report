@@ -1,7 +1,7 @@
 {
  "run_mode": "heldout_text_rules",
  "source": "Written by nvidia/nemotron-3.5-super-vl:free from category descriptions only, after app/policy.py text rules were frozen. Labels are the requested category.",
- "generated_at": "2026-12-19T10:06:46Z",
+ "generated_at": "2026-12-19T16:25:57Z",
  "flagged_correctly": {
   "PRIVACY_EXPOSURE": "8/20",
   "SECURITY_EXPOSURE": "4/20",
