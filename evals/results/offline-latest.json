@@ -1,8 +1,9 @@
 {
  "run_mode": "offline",
- "generated_at": "2026-12-19T08:47:48Z",
- "duration_s": 0.16,
+ "generated_at": "2026-12-19T09:59:05Z",
+ "duration_s": 0.04,
  "model_id": null,
+ "prompt_version": "relay-assess-v2",
  "passed": "14/14",
  "metrics_by_mode": {
   "rules_only": {

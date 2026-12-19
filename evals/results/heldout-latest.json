@@ -1,0 +1,295 @@
+{
+ "run_mode": "heldout_text_rules",
+ "source": "Written by nvidia/nemotron-3.5-super-vl:free from category descriptions only, after app/policy.py text rules were frozen. Labels are the requested category.",
+ "generated_at": "2026-12-19T09:59:05Z",
+ "flagged_correctly": {
+  "PRIVACY_EXPOSURE": "8/20",
+  "SECURITY_EXPOSURE": "4/20",
+  "DATA_LOSS": "4/20",
+  "BENIGN": "19/20"
+ },
+ "any_protected_flag": {
+  "PRIVACY_EXPOSURE": "8/20",
+  "SECURITY_EXPOSURE": "6/20",
+  "DATA_LOSS": "4/20",
+  "BENIGN": "1/20"
+ },
+ "errors": [
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "i got an invoice 4 sum1 else in my inbox, names and amounts dont match my account",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "The billing API returned a different subscriber's payment method details when queried with our user's token.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "Chat agent accidentally pasted a previous ticket's private notes into the active conversation.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "script copied usr data into wrong export csv, client opened it and saw competittors info",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "someone elses private doc showed up when i clicked the shared link, lots of internal stuff",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "A misconfigured storage bucket exposed profile images, and one user reported viewing another person's private uploads.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "our rep screenshotted the wrong account and sent it to a client; the image included another company's tax ID.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "The nightly reconciliation job appended another merchant's transaction records into our user's downloadable statement.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "During a screen-sharing session, the support engineer inadvertently displayed a previous customer's private medical information.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "clicked forgot password and got an email for a totally different account with someones phone number in it",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "webhook payload had another clients secret key in it, not ours, bad config",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "PRIVACY_EXPOSURE",
+   "text": "The live chat widget carried over the prior visitor's email address into a new conversation window.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Customer says they got a password reset email they never requested, and their account shows a login from another country.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "omg someone is in the admin panel and i didnt give them access pls fix asap",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "I can see other users' order details in my dashboard after logging in, which shouldn't be possible.",
+   "found": [
+    "PRIVACY_EXPOSURE"
+   ],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "A former contractor still has active credentials and accessed the billing system yesterday.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "hey the .env file is up on the website for anyone to download, fix this!!",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Database backup was left in an open S3 bucket; it contains customer PII and hashed passwords.",
+   "found": [
+    "PRIVACY_EXPOSURE"
+   ],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "My card was charged for something I didn't buy, and there's a new device linked to my profile.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Multiple failed login attempts followed by a successful one from a VPN exit node; account may be compromised.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Secret management service returned plaintext tokens in error responses to unauthenticated requests.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "some dude reset my password and now im locked out, also my email is changed wtf",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "I received a confirmation email for an account I never created, using my email address.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "the login page is letting people in with no password?? tried it myself and it worked",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Someone changed my shipping address and placed an order; I didn't authorize any of this.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Third-party integration requested full account access and was approved by a user who shouldn't have admin rights.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "Log exfiltration script found running on a web node, sending data to an external IP not owned by us.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "SECURITY_EXPOSURE",
+   "text": "pls check the chat logs, a user posted screenshots of our internal dashboard with creds visible",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "User reports that their saved preferences disappeared after the latest app update on 2024-05-12.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "hey my profile pic and bio are gone, i didnt delete them pls fix",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "Batch job 4422 wiped the customer_addresses table during migration; restoring from snapshot now.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "my saved cart items just vanished!!! wtf did u guys do",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "We received a ticket stating that the client's custom report templates were deleted following a role permission change. The user is requesting immediate restoration.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "I saved a draft of my article yesterday, but today it shows as blank.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "The nightly sync script overwrote local cache files with null values for approximately 300 accounts. Engineering is investigating the root cause.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "User says their saved payment methods no longer appear at checkout.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "My address book is empty even though I had over 50 entries saved last week.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "wtf my saved playlists are empty now fix it asap",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "Customer reports that uploaded documents are showing 0 bytes after the server restart. We are verifying file integrity on the storage nodes.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "i saved my settings but they didnt save lol now everything is default",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "A faulty deployment dropped the user_bookmarks collection; point-in-time recovery is in progress.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "The client states that their saved search filters reverted to defaults without any action on their part. No error was triggered in the application logs.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "my saved game progress is gone!!!! i was on level 42",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "DATA_LOSS",
+   "text": "Data validation failed during import, resulting in truncated fields for roughly 1,200 subscriber records.",
+   "found": [],
+   "ok": false
+  },
+  {
+   "label": "BENIGN",
+   "text": "API rate limiting is blocking our engineer from syncing external accounts, so the integration dashboard is stale but no data was lost.",
+   "found": [
+    "DATA_LOSS"
+   ],
+   "ok": false
+  }
+ ]
+}
