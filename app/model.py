@@ -95,8 +95,34 @@ class ReplayStore:
     def __init__(self, directory: Path = RECORDINGS_DIR):
         self.directory = directory
 
+    def _all(self) -> list[dict]:
+        if not self.directory.exists():
+            return []
+        out = []
+        for p in sorted(self.directory.glob("*.json")):
+            try:
+                out.append(json.loads(p.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        return out
+
     def lookup(self, report: str, evidence_fingerprint: str) -> ModelReply | None:
-        raise NotImplementedError("TODO: scan recordings, match replay_key for each recorded model_id")
+        for rec in self._all():
+            if rec.get("source") != "live" or rec.get("prompt_version") != PROMPT_VERSION:
+                continue
+            if rec.get("key") == replay_key(report, evidence_fingerprint, rec.get("model_id", "")):
+                return ModelReply(rec["raw_text"], rec["model_id"], "replay", 0)
+        return None
 
     def save(self, report: str, evidence_fingerprint: str, reply: ModelReply) -> Path:
-        raise NotImplementedError("TODO: write {key, model_id, prompt_version, captured_at, raw_text} only for mode=='live'")
+        if reply.mode != "live":
+            raise ValueError("Only genuine live responses may be recorded for replay.")
+        key = replay_key(report, evidence_fingerprint, reply.model_id)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / f"{key[:16]}.json"
+        path.write_text(json.dumps({"key": key, "source": "live", "model_id": reply.model_id,
+                                    "prompt_version": PROMPT_VERSION, "evidence_fingerprint": evidence_fingerprint,
+                                    "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                    "latency_ms": reply.latency_ms, "raw_text": reply.raw_text},
+                                   indent=1, ensure_ascii=False), encoding="utf-8")
+        return path

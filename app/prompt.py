@@ -1,6 +1,8 @@
 """Prompt construction. All supplied text is untrusted data. Expected labels never appear here."""
 from __future__ import annotations
 
+import json
+
 from .retrieval import EvidenceSnapshot
 
 SYSTEM = """You are an incident triage assistant for an on-call engineer.
@@ -23,6 +25,20 @@ P0 widespread critical outage; P1 major degradation, possible privacy/security e
 P2 limited or unclear impact; P3 confirmed cosmetic. When unsure, say what is missing."""
 
 
-def build_user_message(report: str, service: str | None, occurred_at: str | None, snapshot: EvidenceSnapshot) -> str:
-    """Serialize report + snapshot records (id, kind, fields, text) inside <report>/<evidence> tags."""
-    raise NotImplementedError
+def _neutralize(text: str) -> str:
+    """Untrusted text cannot close our delimiters."""
+    return (text or "").replace("</report>", "</ report>").replace("</evidence>", "</ evidence>")
+
+
+def build_user_message(report: str, service: str | None, occurred_at: str | None, snapshot: EvidenceSnapshot,
+                       findings: list | None = None) -> str:
+    records = [{k: v for k, v in r.items()} for r in snapshot.records()]
+    computed = [{"code": f.code, "detail": f.detail, "evidence_ids": f.evidence_ids} for f in (findings or [])]
+    return (f"Scenario clock (UTC): {snapshot.scenario_clock}\n"
+            f"Service (user-supplied or matched): {service or 'unknown'}\n"
+            f"Reported occurrence time: {occurred_at or 'not given'}\n"
+            f"<report>\n{_neutralize(report)}\n</report>\n"
+            f"<evidence>\n{_neutralize(json.dumps(records, ensure_ascii=False, indent=1))}\n</evidence>\n"
+            f"Timeline facts computed by code (authoritative for timestamps):\n"
+            f"{json.dumps(computed, ensure_ascii=False, indent=1)}\n"
+            "Return the JSON object now.")
