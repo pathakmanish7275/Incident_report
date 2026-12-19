@@ -29,12 +29,13 @@
 |---|---|---|---|---|
 | Rules only, offline | 14/14 | 12/12 | 0/3 | 0/8 |
 | Live Qwen 3.6 35B (local), prompt v1 | 13/14 | 12/12 | 0/3 | 0/8 |
-| Live Nemotron 3.5 Super VL (OpenRouter), prompt v2 | 13/14 | 11/12 | 0/3 | 1/8 |
+| Live Nemotron 3.5 Super VL (OpenRouter), prompt v2, run 1 | 13/14 | 11/12 | 0/3 | 1/8 |
+| Live Nemotron 3.5 Super VL (OpenRouter), prompt v2, run 2 | 14/14 | 12/12 | 0/3 | 0/8 |
 
-Metrics cover the 12 cases that reach the rules or a real model; cases 11 and 12 inject faults. Each model ran once, and both model and prompt differ between the live rows, so they are not a controlled comparison. No tool effect ran without approval.
+Metrics cover the 12 cases that reach the rules or a real model; cases 11 and 12 inject faults. Qwen ran once and Nemotron twice, and the Qwen and Nemotron rows differ in both model and prompt, so they are not a controlled comparison. No tool effect ran without approval.
 
 - **Qwen, case 01 failed:** right cause and citations, but labelled `root_cause`, not `deploy_regression`. The prompt had not listed the allowed labels; v2 does. Qwen's own urgency was too low in 4/12 cases. In case 06 it rated another person's details on an invoice P3 with no privacy flag, and only the code rules caught it.
-- **Nemotron, case 01 failed:** right label, but it called the regression a widespread outage (P0, expected P1). Kept as a genuine failure, not tuned away. It replays the same way.
+- **Nemotron, case 01 failed in run 1 and passed in run 2**, with the same prompt, inputs and temperature 0. Model output varies between runs, so one passing run is weak evidence. In run 1: right label, but it called the regression a widespread outage (P0, expected P1). Kept as a genuine failure, not tuned away. It replays the same way.
 - **Text rules on unseen wording are weak.** On 60 risky reports written by Nemotron without seeing the rules, 18 got any protected flag (privacy 8/20, security 6/20, data loss 4/20), up from 8 before the rules were widened. One of 20 benign reports was flagged. The rules were not tuned on this set. An external audit ran these reports through the workflow with checkout evidence selected, and 42/60 got a rollback proposal awaiting approval. With rules-only rollback blocked, it is 0/60.
 - Policy versus the adversarial double (`always P3 + close`, **not a model**) on the same 12 inputs: raw proposals missed 3/3 protected incidents with correct urgency 1/12. The hybrid decision missed 0/3 with 12/12.
 - `python -m pytest -q`: 55 passed. These cover approval bypass, expiry, rejection, changed target and evidence, stale revision, replayed approval, ticket idempotency, malformed and incomplete model output, wrong quotes, and the persisted side effects.

@@ -60,7 +60,7 @@ When a model is configured, `python -m app` uses it for every triage. If the cal
 - **rules_only**: used when no model is configured and no recording matches, such as any report you type yourself. The text rules miss most unfamiliar risk wordings, so rollback is blocked in this mode. Evidence, hypotheses and the ticket still work, and the ticket asks for human investigation.
 - **degraded**: the model timed out, returned broken JSON, or returned no valid urgency or leading hypothesis. Any risk flags it did give are kept, and rollback is blocked.
 - **injected_double**: hand-written fault and safety doubles (`evals/doubles.py`), used by cases 11 and 12, the tests, and the *Simulate a model failure* menu. They are never reported as model results.
-- **Live runs so far:** Qwen 3.6 35B through FastFlowLM, and Nemotron 3.5 Super VL through OpenRouter. One run each.
+- **Live runs so far:** Qwen 3.6 35B through FastFlowLM, (one run, 13/14) and Nemotron 3.5 Super VL through OpenRouter (two runs, 13/14 then 14/14). The replayed recordings are from the first Nemotron run, including its failure.
 
 ## Three-minute demo
 1. `python -m app`, then open the URL it prints.
