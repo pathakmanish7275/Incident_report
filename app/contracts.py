@@ -123,6 +123,7 @@ class PolicyDecision(BaseModel):
     prior_urgency: Optional[Severity]
     parent_urgency: Optional[Severity] = None
     overrides: list[str] = Field(default_factory=list)
+    disagreement: Optional[str] = None  # the model alone raised urgency or a serious risk
     reasons: list[str] = Field(default_factory=list)
     rollback: Literal["none", "pending_approval", "blocked"] = "none"
     rollback_reasons: list[str] = Field(default_factory=list)

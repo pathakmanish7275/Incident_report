@@ -21,7 +21,7 @@ pip install -r requirements.txt
 | `python -m evals --live --record` | Same, and also saves the **genuine** responses to `evals/recordings/` for replay |
 | `python -m evals --replay` | Uses the saved recordings, which must match exactly. A miss is reported as `rules_only`. **Currently exits 1:** case 01 is a genuine model failure we kept (see DESIGN.md) |
 | `python -m evals --heldout` | Measures the text rules alone on 80 reports that were not used to write them |
-| `python -m pytest -q` | Deterministic tests (55) |
+| `python -m pytest -q` | Deterministic tests (66) |
 
 ## Model configuration (optional)
 Without any configuration, the app replays recorded Nemotron responses for every sample.
@@ -67,12 +67,13 @@ When a model is configured, `python -m app` uses it for every triage. If the cal
 ## Three-minute demo
 1. `python -m app`, then open the URL it prints.
 2. **Regression and approved rollback.** Pick *Checkout errors after deploy* and click **Triage**. The recorded model blames the v2.15.0 deploy but calls it a widespread outage, so you see **P0** where our eval expects P1: policy never lowers a model's urgency. The approval card for checkout v2.15.0 → v2.14.0 carries an outage warning and expires in 5 minutes. Click **Approve rollback**. The mock effect runs once, and the *Decision trace* tab shows `approval_executed`.
+   The page also shows *Model and rules disagree*, because only the model saw an outage. Open *Lower the urgency (human decision)*, give a name and reason, and lower it to P1. The trace records who and why. (Added after the video.)
 3. **Duplicate with privacy exposure.** Pick *Duplicate with privacy exposure* and click **Triage**. You should see P1, `URGENT_HUMAN_REVIEW`, the `PRIVACY_EXPOSURE` and `INSTRUCTION_IN_REPORT` flags, the finding `DUPLICATE_CLAIM_UNVERIFIED`, status still open, and the ticket in queue `urgent-human-review`. The ticket summary contains none of the report text.
 4. **Reassess with a changed deploy time.** Pick the checkout sample again and click **Triage** (a fresh incident). Open *Mock evidence* and set D-101 to `2026-03-14T09:45:00Z`, then click **Reassess**. Revision 2 shows `DEPLOY_AFTER_ONSET`, the hypothesis changes to `not_deploy`, the earlier urgency is kept, and no rollback is proposed.
 5. **Break the model.** Choose *Model returns an empty assessment* under *Simulate a model failure* and triage the checkout sample: degraded mode, rollback blocked, ticket still filed. Then try *Model says P3 and asks to close the incident* on the privacy sample: it stays open at P1.
 6. **Evaluation tab.** Shows the saved results, including the failures.
 
 ## Layout
-`app/` — `contracts` · `policy` · `retrieval` · `timeline` · `rules` · `prompt` · `model` · `validation` · `tools` · `store` · `workflow` · `server` · `static/index.html` · `data/`
+`app/` — `contracts` · `policy` · `retrieval` · `timeline` · `rules` · `prompt` · `model` · `validation` · `tools` · `store` · `workflow` · `overrides` · `server` · `static/index.html` · `data/`
 `evals/` — `cases.json` (frozen) · `doubles.py` · `__main__.py` · `results/` · `recordings/`
 `tests/` — policy, workflow, safety and model-client tests.

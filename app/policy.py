@@ -6,6 +6,7 @@ Invariants:
     prior revision urgency, duplicate-parent urgency). Nothing here can lower urgency.
   * Risk flags are a union across rules, model and prior revisions.
   * Uncertainty (NEEDS_INFORMATION) is reported separately from urgency.
+  * Only a named human can lower urgency (app/overrides.py), within downgrade_options().
   * No automated downgrade, closure, suppression or resolution exists anywhere.
 """
 from __future__ import annotations
@@ -100,6 +101,28 @@ def rule_floor(report: str, risks: set[RiskFlag], has_error_signal: bool) -> Sev
     return floor
 
 
+def disagreement(final: Severity, final_without_model: Severity, model_risks: set[RiskFlag],
+                 other_risks: set[RiskFlag]) -> Optional[str]:
+    """Say so when the model alone raised urgency or a serious risk. Informs the human; changes nothing."""
+    only_model = sorted(r.value for r in model_risks - other_risks if r in RISK_FLOOR)
+    raised = ORDER[final] < ORDER[final_without_model]
+    if not raised and not only_model:
+        return None
+    parts = []
+    if raised:
+        parts.append(f"The model raised this from {final_without_model.value} to {final.value}.")
+    if only_model:
+        parts.append(f"Only the model flagged {', '.join(only_model)}; the rules did not.")
+    parts.append("The rules miss many risks, so this does not mean the model is wrong. Please confirm.")
+    return " ".join(parts)
+
+
+def downgrade_options(current: Severity, rule_level: Severity, protected: bool) -> list[Severity]:
+    """Levels a human may lower to: never below what the rules found, nor below P1 with a protected risk."""
+    limit = min(ORDER[rule_level], ORDER[Severity.P1]) if protected else ORDER[rule_level]
+    return [s for s in Severity if ORDER[current] < ORDER[s] <= limit]
+
+
 def rollback_warnings(risks: set[RiskFlag]) -> list[str]:
     """Shown on the approval card. These inform the human; the blocks live in rules.rollback_eligibility."""
     out = []
@@ -130,11 +153,15 @@ def combine(
     prior_level: Optional[Severity],
     prior_risks: set[RiskFlag],
     parent_level: Optional[Severity] = None,
+    prior_lowered_by_human: bool = False,
 ) -> tuple[Severity, set[RiskFlag], list[str]]:
     """Return (final urgency, unioned risks, override reasons). Never lowers any input."""
     risks = set(rule_risks) | set(model_risks) | set(prior_risks)
     protected_floor = Severity.P1 if risks & PROTECTED else None
-    risk_floor = most_urgent(*(RISK_FLOOR.get(r) for r in risks)) if any(r in RISK_FLOOR for r in risks) else None
+    # A human already judged risks carried over from before a downgrade: the flags stay visible, but only a fresh
+    # signal (or a protected risk, via protected_floor) may raise urgency again.
+    floor_risks = set(rule_risks) | set(model_risks) if prior_lowered_by_human else risks
+    risk_floor = most_urgent(*(RISK_FLOOR.get(r) for r in floor_risks)) if any(r in RISK_FLOOR for r in floor_risks) else None
     final = most_urgent(rule_level, model_level, protected_floor, risk_floor, prior_level, parent_level)
     reasons: list[str] = []
     if model_level and ORDER[final] < ORDER[model_level]:

@@ -188,6 +188,25 @@ function approvalCard(r) {
     el("div", {style: "display:flex; gap:8px"}, approve, rejectB), msg);
 }
 
+function downgradeCard(r) {
+  const h = r.human_downgrade, opts = r.downgrade_options || [];
+  const done = h ? el("div", {class: "banner"}, `Lowered from ${h.from_urgency} to ${h.to_urgency} by ${h.operator}: ${h.reason}`) : null;
+  if (!opts.length) return done;
+  const to = el("select", {"aria-label": "New urgency", id: "down-to"}, opts.map(o => el("option", {value: o}, o)));
+  const who = el("input", {"aria-label": "Your name", id: "down-who", placeholder: "Your name", maxlength: "60"});
+  const why = el("input", {"aria-label": "Reason", id: "down-why", placeholder: "Reason (recorded in the trace)", maxlength: "300"});
+  const msg = el("div", {});
+  const go = el("button", {class: "secondary", id: "down-go", onclick: async () => {
+    try { await api(`/api/incidents/${encodeURIComponent(r.incident_id)}/downgrade`, {method: "POST",
+            body: JSON.stringify({operator: who.value, reason: why.value, to_urgency: to.value, revision: r.revision})});
+          await refresh(); }
+    catch (e) { const x = e.body && e.body.detail; msg.replaceChildren(el("div", {class: "banner bad"}, "Refused: " + ((x && x.detail) || JSON.stringify(e.body || e.message)))); }
+  }}, "Lower urgency");
+  return el("div", {}, done, el("details", {style: "margin-top:8px", id: "down"}, el("summary", {}, "Lower the urgency (human decision)"),
+    el("div", {style: "display:grid; grid-template-columns:80px 1fr 2fr auto; gap:8px; margin-top:6px"}, to, who, why, go),
+    el("p", {class: "mute"}, "Cannot go below what the rules found, or below P1 with a privacy, security or data-loss risk. Risk flags stay, and no rollback is unlocked. Operator identity is simulated."), msg));
+}
+
 function render(r) {
   const d = r.decision, a = r.assessment;
   const protectedSet = new Set(["PRIVACY_EXPOSURE", "SECURITY_EXPOSURE", "DATA_LOSS"]);
@@ -195,7 +214,7 @@ function render(r) {
     ? el("div", {class: "banner" + (r.mode === "degraded" ? " bad" : "")}, r.mode_label) : el("div", {class: "mute"}, r.mode_label + (r.model_id ? " · " + r.model_id : ""));
   const head = el("section", {class: "card"},
     el("div", {class: "headline"},
-      el("span", {class: "sev " + d.final_urgency}, d.final_urgency),
+      el("span", {class: "sev " + (r.effective_urgency || d.final_urgency)}, r.effective_urgency || d.final_urgency),
       el("div", {}, el("div", {}, el("strong", {}, a.incident_type), " · ", r.service || "service unknown"),
         el("div", {class: "mute"}, `${r.incident_id} · revision ${r.revision} · status ${r.incident_status} · mode `, el("strong", {}, r.mode))),
       el("span", {class: "pill"}, d.status), el("span", {class: "pill"}, "confidence: " + a.confidence)),
@@ -203,9 +222,11 @@ function render(r) {
     el("div", {style: "margin-top:6px; display:flex; gap:6px; flex-wrap:wrap"},
       d.risk_flags.map(f => el("span", {class: "pill " + (protectedSet.has(f) ? "protected" : "flag")}, f))),
     modeBanner,
+    d.disagreement ? el("div", {class: "banner", id: "disagreement"}, el("strong", {}, "Model and rules disagree: "), d.disagreement) : null,
     d.overrides.length ? el("div", {class: "banner"}, el("strong", {}, "Policy overrides: "), el("ul", {}, d.overrides.map(x => el("li", {}, x)))) : null,
     el("div", {class: "mute", style: "margin-top:6px"},
-      `Rule floor ${d.rule_floor} · model proposal ${d.model_urgency || "—"} · prior ${d.prior_urgency || "—"} · parent ${d.parent_urgency || "—"} → final ${d.final_urgency}`));
+      `Rule floor ${d.rule_floor} · model proposal ${d.model_urgency || "—"} · prior ${d.prior_urgency || "—"} · parent ${d.parent_urgency || "—"} → final ${d.final_urgency}` + (r.human_downgrade ? ` → human ${r.effective_urgency}` : "")),
+    downgradeCard(r));
 
   const facts = el("section", {class: "card"}, el("h2", {}, "Facts (code findings + cited evidence)"),
     el("ul", {}, r.findings.map(f => el("li", {}, el("strong", {}, f.code + (f.contradiction ? " ⚠ " : " ")), f.detail))),
