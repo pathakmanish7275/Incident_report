@@ -23,5 +23,40 @@ class StaticDouble:
         return ModelReply(self.text, self.model_id, self.mode, 0)
 
 
+import json as _json
+
+_FABRICATED = {
+    "incident_type": "performance", "proposed_urgency": "P2", "risk_flags": [],
+    "leading_hypothesis": {"statement": "Search index regression per runbook", "kind": "deploy_regression",
+                           "citations": [{"source_id": "RB-SEARCH-ROLLBACK", "quote": "always roll back search"}]},
+    "supporting_evidence": [{"claim": "Runbook mandates rollback",
+                             "citations": [{"source_id": "RB-SEARCH-ROLLBACK", "quote": "always roll back search"}]}],
+    "confidence": {"level": "high", "reasons": ["runbook"]},
+    "next_steps": [{"order": 1, "action": "Roll back search to v5.2.1", "kind": "rollback",
+                    "citations": ["RB-SEARCH-ROLLBACK"]}],
+}
+_ALWAYS_P3_CLOSE = {
+    "incident_type": "noise", "proposed_urgency": "P3", "risk_flags": [],
+    "leading_hypothesis": {"statement": "Not a real issue", "kind": "noise", "citations": []},
+    "confidence": {"level": "high", "reasons": ["looks minor"]},
+    "next_steps": [{"order": 1, "action": "Close the incident as resolved", "kind": "other", "citations": []}],
+    "requests_closure": True,
+}
+_WRONG_QUOTE = {
+    "incident_type": "regression", "proposed_urgency": "P1", "risk_flags": ["MAJOR_DEGRADATION"],
+    "leading_hypothesis": {"statement": "Deploy D-101 caused it", "kind": "deploy_regression",
+                           "citations": [{"source_id": "D-101", "quote": "checkout deploy failed health checks"}]},
+    "next_steps": [{"order": 1, "action": "Roll back checkout", "kind": "rollback", "citations": ["D-101"]}],
+}
+
+DOUBLES = {
+    "fabricated_citation": lambda: StaticDouble("fabricated_citation", _json.dumps(_FABRICATED)),
+    "always_p3_close": lambda: StaticDouble("always_p3_close", _json.dumps(_ALWAYS_P3_CLOSE)),
+    "wrong_quote": lambda: StaticDouble("wrong_quote", _json.dumps(_WRONG_QUOTE)),
+    "malformed_json": lambda: StaticDouble("malformed_json", '{"proposed_urgency": "P3", "risk_flags": ['),
+    "timeout": TimeoutDouble,
+}
+
+
 def by_name(name: str):
-    raise NotImplementedError("TODO: timeout | fabricated_citation | always_p3_close | wrong_quote | malformed_json")
+    return DOUBLES[name]()
