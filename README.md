@@ -3,6 +3,8 @@
 Relay is a local, one-page triage assistant for on-call engineers. You give it a free-text report. It gathers evidence (runbooks, past incidents, alerts, health, deploys) and asks one model for a structured assessment. It checks every citation, enforces the urgency and safety policy in code, files a mock ticket, and proposes at most one mock rollback, which a human has to approve.
 All data is fictional. Every tool is a mock. Operator identity is **simulated**: there is no real authentication.
 
+**[Watch the 2-minute demo](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**, recorded against live Nemotron 3.5 Super VL with the model waits sped up. Nemotron rated the first sample P1 there. Without a model configured, the app replays an earlier recording that says P0, a genuine model mistake we kept (see DESIGN.md).
+
 ## Setup
 Requires Python 3.11+.
 ```bash
