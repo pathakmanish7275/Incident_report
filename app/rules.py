@@ -155,7 +155,7 @@ def rules_assessment(report: str, snapshot: EvidenceSnapshot, findings: list[Fin
                                                if_no="Look for a shared dependency; rollback unlikely to help.")
     elif "RECOVERY_EVIDENCE" in codes:
         a.decisive_question = DecisiveQuestion(question="Do synthetic checks pass in every region for 15 minutes?",
-                                               if_yes="Human may consider downgrade; the system will not do it automatically.",
+                                               if_yes="Recovery looks real: tell the incident commander. Urgency in Relay stays the same.",
                                                if_no="Recovery is partial; keep current urgency.")
     else:
         a.decisive_question = DecisiveQuestion(question="Has the impact changed (more users, regions, or data affected)?",

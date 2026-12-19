@@ -12,9 +12,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .contracts import RollbackAction, Severity, TriageInput
+from .contracts import RollbackAction, TriageInput
 from .model import PROMPT_VERSION, LiveClient, ReplayStore
-from .overrides import DowngradeRejected, downgrade
 from .retrieval import load_scenario
 from .store import connect
 from .tools import ApprovalRejected, approve_and_execute, reject
@@ -146,22 +145,6 @@ def get_incident(incident_id: str):
     if not v:
         raise HTTPException(404, "Unknown incident")
     return v
-
-
-class DowngradeBody(BaseModel):
-    operator: str = Field(..., max_length=60)
-    reason: str = Field(..., max_length=300)
-    to_urgency: Severity
-    revision: int
-
-
-@app.post("/api/incidents/{incident_id}/downgrade")
-def downgrade_incident(incident_id: str, body: DowngradeBody):
-    with _lock:
-        try:
-            return downgrade(_db(), incident_id, body.revision, body.to_urgency, body.operator, body.reason, time.time)
-        except DowngradeRejected as exc:
-            raise HTTPException(404 if exc.code == "missing" else 409, {"code": exc.code, "detail": str(exc)})
 
 
 @app.post("/api/approvals/{proposal_id}/approve")

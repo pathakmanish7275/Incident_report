@@ -14,7 +14,7 @@ from .model import ModelClient, ModelUnavailable, ReplayStore
 from .prompt import SYSTEM, build_user_message
 from .retrieval import EvidenceSnapshot, build_snapshot, load_scenario, match_service
 from .rules import rollback_eligibility, rules_assessment
-from .store import add_trace, get_trace, human_downgrade, latest_revision
+from .store import add_trace, get_trace, latest_revision
 from .timeline import analyse, duplicate_candidate, evidence_risks, has_error_signal
 from .tools import create_proposal, proposal_view, upsert_ticket
 from .validation import missing_essentials, validate
@@ -126,8 +126,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
         db.execute("INSERT INTO incidents(id, created_at) VALUES (?,?)", (incident_id, env.now()))
     revision = (prior["revision"] + 1) if prior else 1
     prior_result = json.loads(prior["result_json"]) if prior else None
-    lowered = human_downgrade(db, incident_id, prior["revision"]) if prior else None
-    prior_level = Severity(lowered["to_urgency"] if lowered else prior_result["decision"]["final_urgency"]) if prior_result else None
+    prior_level = Severity(prior_result["decision"]["final_urgency"]) if prior_result else None
     prior_risks = {RiskFlag(r) for r in prior_result["decision"]["risk_flags"]} if prior_result else set()
 
     def trace(kind: str, detail) -> None:
@@ -202,7 +201,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
     model_risks = set(signals.risk_flags) if signals else set()
     parent_level = Severity(dup["parent_urgency"]) if dup and dup["decision"] == "linked" else None
     known = dict(rule_level=rule_level, rule_risks=rule_risks, prior_level=prior_level, prior_risks=prior_risks,
-                 parent_level=parent_level, prior_lowered_by_human=bool(lowered))
+                 parent_level=parent_level)
     final, risks, overrides = policy.combine(model_level=model_level, model_risks=model_risks, **known)
     without_model, _, _ = policy.combine(model_level=None, model_risks=set(), **known)
     if dup and dup["decision"] == "escalated_not_merged" and dup["wider_impact"]:
@@ -251,7 +250,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
     decision = PolicyDecision(final_urgency=final, status=status, risk_flags=sorted(risks, key=lambda r: r.value),
                               protected=bool(risks & policy.PROTECTED), rule_floor=rule_level, model_urgency=model_level,
                               prior_urgency=prior_level, parent_urgency=parent_level, overrides=overrides,
-                              disagreement=disagreement,
+                              disagreement=disagreement, urgency_lock=policy.urgency_lock(risks),
                               reasons=[f"Rule floor {rule_level.value}", *(f"Risk {r.value}" for r in sorted(risks, key=lambda r: r.value))],
                               rollback=rb_status, rollback_reasons=rb_reasons,
                               rollback_warnings=(policy.rollback_warnings(risks)
@@ -278,9 +277,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
         "incident_id": incident_id, "revision": revision, "incident_status": "open",
         "mode": mode.value, "mode_label": MODE_LABELS[mode], "model_id": model_id,
         "service": service, "input": inp.model_dump(),
-        "decision": decision.model_dump(mode="json"), "needs_info": needs_info,
-        "effective_urgency": final.value, "human_downgrade": None,
-        "downgrade_options": [s.value for s in policy.downgrade_options(final, rule_level, decision.protected)],
+        "decision": decision.model_dump(mode="json"),
         "model_proposal": ({"urgency": model_level.value if model_level else None,
                             "risk_flags": sorted(r.value for r in model_risks)} if signals else None),
         "assessment": display.model_dump(mode="json"), "assessment_source": source,
@@ -322,14 +319,6 @@ def incident_view(db: sqlite3.Connection, incident_id: str, now: Callable[[], fl
     if not row:
         return None
     result = json.loads(row["result_json"])
-    lowered = human_downgrade(db, incident_id, row["revision"])
-    if lowered:
-        d, level = result["decision"], Severity(lowered["to_urgency"])
-        risks = {RiskFlag(r) for r in d["risk_flags"]}
-        d["status"] = policy.decide_status(level, risks, result.get("needs_info", False)).value
-        d["next_action"] = _next_action(level, risks, d["status"], d["rollback"], ModelMode(result["mode"]))
-        result.update(effective_urgency=level.value, human_downgrade=lowered, downgrade_options=[
-            s.value for s in policy.downgrade_options(level, Severity(d["rule_floor"]), d["protected"])])
     result["proposals"] = [proposal_view(db, r["id"], now) for r in
                            db.execute("SELECT id FROM proposals WHERE incident_id=? ORDER BY created_at", (incident_id,))]
     result["proposal"] = next((p for p in reversed(result["proposals"]) if p["revision"] == row["revision"]), None)

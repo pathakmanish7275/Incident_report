@@ -30,10 +30,6 @@ CREATE TABLE IF NOT EXISTS tool_effects(
   incident_id TEXT NOT NULL, effect_json TEXT NOT NULL, operator TEXT NOT NULL, executed_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS mock_deploy_state(
   service TEXT PRIMARY KEY, current_version TEXT NOT NULL, updated_at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS urgency_downgrades(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL REFERENCES incidents(id), revision INTEGER NOT NULL,
-  from_urgency TEXT NOT NULL, to_urgency TEXT NOT NULL, operator TEXT NOT NULL, reason TEXT NOT NULL,
-  created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS trace(
   id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL, revision INTEGER NOT NULL,
   ts REAL NOT NULL, kind TEXT NOT NULL, detail_json TEXT NOT NULL);
@@ -56,12 +52,6 @@ def add_trace(db: sqlite3.Connection, incident_id: str, revision: int, kind: str
 def get_trace(db: sqlite3.Connection, incident_id: str) -> list[dict]:
     rows = db.execute("SELECT revision, ts, kind, detail_json FROM trace WHERE incident_id=? ORDER BY id", (incident_id,))
     return [{"revision": r["revision"], "ts": r["ts"], "kind": r["kind"], "detail": json.loads(r["detail_json"])} for r in rows]
-
-
-def human_downgrade(db: sqlite3.Connection, incident_id: str, revision: int) -> dict | None:
-    row = db.execute("SELECT * FROM urgency_downgrades WHERE incident_id=? AND revision=? ORDER BY id DESC LIMIT 1",
-                     (incident_id, revision)).fetchone()
-    return dict(row) if row else None
 
 
 def latest_revision(db: sqlite3.Connection, incident_id: str) -> sqlite3.Row | None:
