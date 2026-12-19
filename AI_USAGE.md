@@ -28,6 +28,6 @@ The owner supplied a written plan (`Relay — AI incident triage assistant`) spe
 - The server was started with `python -m app`, and both demo paths were exercised over HTTP. Checkout regression: a forged target was refused with `target_mismatch`, approval executed, a second approval was refused with `not_pending`, and the SQLite `tool_effects` table showed exactly one row. Duplicate with privacy exposure: P1, urgent-human-review queue, status still open.
 - A headless browser ran the UI flow: triage, edit D-101's time, reassess. The hypothesis changed to `not_deploy`, P1 was kept, and the approval card was removed. The browser also confirmed that `<img onerror>` in the report text was not executed.
 - After the fixes: 55 tests pass, offline evals pass 14/14, and replay of the Nemotron recordings passes 13/14 with the same case 01 failure as the live run. A headless browser checked replay by default, approval, all six simulated failures, the trace and evaluation tabs, and markup injection.
-- The disagreement warning and human-only downgrade came last, after the demo video; 66 tests pass with them.
+- The disagreement warning and human-only downgrade came last; 66 tests pass with them.
 - A second live Nemotron run passed 14/14; the first passed 13/14.
 - **Not verified:** more than two live runs per model, Qwen with prompt v2, and behaviour on Windows or macOS.

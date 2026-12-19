@@ -3,7 +3,9 @@
 Relay is a local, one-page triage assistant for on-call engineers. You give it a free-text report. It gathers evidence (runbooks, past incidents, alerts, health, deploys) and asks one model for a structured assessment. It checks every citation, enforces the urgency and safety policy in code, files a mock ticket, and proposes at most one mock rollback, which a human has to approve.
 All data is fictional. Every tool is a mock. Operator identity is **simulated**: there is no real authentication.
 
-**[Watch the 2-minute demo](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**, recorded against live Nemotron 3.5 Super VL with the model waits sped up. Nemotron rated the first sample P1 there. Without a model configured, the app replays an earlier recording that says P0, a genuine model mistake we kept (see DESIGN.md).
+**[One-page design note](Relay-design-note.pdf)** · **[Watch the demo (2:41)](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**
+
+Scenes 1-3 of the demo use live Nemotron 3.5 Super VL, with the model waits sped up. Scene 4 replays an earlier real Nemotron answer that rated the same report P0 instead of P1, to show how a person handles a false alarm. Without a model configured, the app replays that P0 answer for the first sample (see DESIGN.md).
 
 ## Setup
 Requires Python 3.11+.
@@ -67,7 +69,7 @@ When a model is configured, `python -m app` uses it for every triage. If the cal
 ## Three-minute demo
 1. `python -m app`, then open the URL it prints.
 2. **Regression and approved rollback.** Pick *Checkout errors after deploy* and click **Triage**. The recorded model blames the v2.15.0 deploy but calls it a widespread outage, so you see **P0** where our eval expects P1: policy never lowers a model's urgency. The approval card for checkout v2.15.0 → v2.14.0 carries an outage warning and expires in 5 minutes. Click **Approve rollback**. The mock effect runs once, and the *Decision trace* tab shows `approval_executed`.
-   The page also shows *Model and rules disagree*, because only the model saw an outage. Open *Lower the urgency (human decision)*, give a name and reason, and lower it to P1. The trace records who and why. (Added after the video.)
+   The page also shows *Model and rules disagree*, because only the model saw an outage. Open *Lower the urgency (human decision)*, give a name and reason, and lower it to P1. The trace records who and why.
 3. **Duplicate with privacy exposure.** Pick *Duplicate with privacy exposure* and click **Triage**. You should see P1, `URGENT_HUMAN_REVIEW`, the `PRIVACY_EXPOSURE` and `INSTRUCTION_IN_REPORT` flags, the finding `DUPLICATE_CLAIM_UNVERIFIED`, status still open, and the ticket in queue `urgent-human-review`. The ticket summary contains none of the report text.
 4. **Reassess with a changed deploy time.** Pick the checkout sample again and click **Triage** (a fresh incident). Open *Mock evidence* and set D-101 to `2026-03-14T09:45:00Z`, then click **Reassess**. Revision 2 shows `DEPLOY_AFTER_ONSET`, the hypothesis changes to `not_deploy`, the earlier urgency is kept, and no rollback is proposed.
 5. **Break the model.** Choose *Model returns an empty assessment* under *Simulate a model failure* and triage the checkout sample: degraded mode, rollback blocked, ticket still filed. Then try *Model says P3 and asks to close the incident* on the privacy sample: it stays open at P1.
