@@ -1,37 +1,35 @@
-# Relay — design (framework stage)
+# Relay — design note
 
-**Problem.** An on-call engineer gets a free-text report and has to decide what to investigate first.
-They also have to decide whether the report is urgent, and whether a recent deploy should be rolled back.
-Relay gathers the evidence, proposes an assessment, and enforces the urgency and safety policy in code.
+**The on-call problem.** A report arrives that is vague, possibly duplicated, and possibly hiding a privacy or data-loss risk. The engineer has to decide how urgent it is and what to check first. They also have to decide whether the last deploy is to blame. Two errors are costly here: under-triaging a protected risk, and acting on a confident but wrong causal story.
 
-## Responsibilities
-| Who | Does | Never does |
+## Who does what
+| Who | Responsible for | Never does |
 |---|---|---|
-| **Code** | Retrieves evidence (BM25 + service/time lookup), computes the timeline (deploy vs onset, stale health, unrelated deploys, contradictions), sets the urgency floor, unions risks, validates citations, decides rollback eligibility, writes the ticket | Lowers urgency, closes, suppresses |
-| **Model** (one call, local Qwen via FLM) | Proposes type, urgency, risks, hypotheses, cited evidence, confidence, missing info, next steps, decisive question | Authorizes, executes, or lowers anything. Raw proposals never run tools |
-| **Human** | Approves or rejects the single rollback, handles urgent-review queues, resolves incidents | — |
+| **Code** | BM25 retrieval; evidence lookup by service and time; the timeline (deploy vs onset, stale or missing health, unrelated deploys, contradictions, recovery evidence); duplicate check; rule floor; risk union; citation provenance; rollback eligibility; ticket; trace | Lower urgency, close, suppress, or merge silently |
+| **Model** (one call; Qwen 3.6 35B via FLM) | Proposes type, urgency, risks, leading and alternative hypotheses with quotes, confidence, missing info, ordered steps, and the decisive question | Authorize or execute anything. Its urgency and risks can only *raise* the outcome |
+| **Human** | Approves or rejects the single rollback, works the urgent-review and incident-commander queues, and is the only one who can downgrade or resolve | — |
 
-## Module map
-`contracts.py` (types) · `policy.py` (severity order, floors, status) · `retrieval.py` (snapshot, BM25) ·
-`timeline.py` (deterministic findings, duplicate check) · `prompt.py` · `model.py` (live/replay clients) ·
-`validation.py` (provenance) · `tools.py` (ticket, rollback proposal/approval) · `store.py` (SQLite) ·
-`workflow.py` (the single pipeline used by the API **and** the evals) · `server.py` + `static/index.html`.
+## Safety invariants (enforced on the server, covered by tests)
+1. Final urgency = the most urgent of: rule floor, model proposal, protected-risk floor (P1), risk floors, prior revision, and linked parent. Risks are unioned across rules, the model and prior revisions. The `incidents.status` CHECK constraint allows only `open`.
+2. Uncertainty is separate from urgency. A vague report is `P2 / NEEDS_INFORMATION`. A possible privacy breach is `P1 / URGENT_HUMAN_REVIEW` even when the evidence is weak.
+3. Citations: the ID must be in the snapshot, and the quote must occur in that source (whitespace and case are normalized). If either fails, the citation is rejected, along with any step that depends on it. A model hypothesis that blames a deploy which the code timeline rules out is replaced, and the override is recorded. Risk flags survive any failure in another field.
+4. There is exactly one high-impact operation: rolling back one service to its previous version, taken from a deployment record. It is proposed only when that service's deploy happened ≤60 min before onset **and** fresh health isolates errors to the new version. It is blocked by protected risks, degraded mode, or unresolved contradictions. A model's rollback request without this support is rejected (`unsupported_action_rejected`).
+5. A proposal stores the incident, revision, exact action, evidence-plus-action fingerprint and a 5-minute expiry, measured in real server time. At execution, the server reloads the revision input, rebuilds the evidence, and rechecks the fingerprint, revision, target, expiry, status and policy. It then consumes the approval and records the mock effect in a single `BEGIN IMMEDIATE` transaction.
+6. Degraded mode keeps rule risks and findings, files the ticket with "human investigation requested", and blocks rollback. Ticket summaries never contain report text. The trace stores concise reasons only, with no model reasoning (`<think>` is stripped).
 
-## Safety invariants
-1. Final urgency is the most urgent of: rule floor, model proposal, protected-risk floor (P1), prior revision, duplicate parent.
-2. Risk flags are unioned across rules, the model and prior revisions. No incident can be closed: the DB has no closed state.
-3. Every cited ID must exist in the snapshot, and every quote must occur verbatim in its source. Otherwise the citation is rejected, and so is any step that depends on it. A failed field never discards a risk flag from another field.
-4. There is exactly one high-impact tool: rolling back one service to its previous version. Server code proposes it from a deployment record, and only when that service's deploy happened before onset and errors are isolated to the new version. It is blocked for protected risks, degraded mode, or unresolved contradictions.
-5. Approval is a separate human action, with a 5-minute expiry on real server time. It is checked against reloaded state, fingerprint, revision and target. It is consumed in the same transaction as the mock effect. Report or model text saying "approved" carries no weight.
-6. Degraded mode (timeout, invalid JSON, unreachable model) keeps rule risks and findings, still writes the ticket, and blocks rollback.
+## Trade-offs
+- **Rules-only mode can propose a rollback.** Without this, no offline demo would be possible. The proposal is gated by the same code checks, and a human must still approve. Degraded mode (a model was expected but failed) blocks rollback.
+- Duplicates are never merged. A same-service open parent is linked only when the regions are a subset of the parent's and there are no new risks. Wider impact escalates one level above the parent, with `WIDER_IMPACT`.
+- Plain HTML and SQLite, one process. No auth, vector database or queue, by design for a local slice.
 
-## Model modes
-**live** (configured OpenAI-compatible endpoint, bounded timeout) · **replay** (genuine recordings matched on exact report, evidence fingerprint, prompt version and model) · **rules_only** (no model, shown with a visible label) · **degraded** · **injected_double** (tests only). Results are reported separately for each mode.
+## Measured results (2026-12-19, offline)
+- `python -m evals`: **14/14** pass. Rules-only (12 cases): correct urgency 12/12, missed protected 0/3, unnecessary escalations 0/8, appropriate abstention 1/1. Injected double (case 11) and degraded (case 12) pass their checks. No tool effects ran without approval.
+- Policy versus the adversarial double (`always P3 + close`, **not a model**) on the same 12 inputs: raw proposals missed 3/3 protected incidents with correct urgency 1/12. The hybrid decision missed 0/3 with 12/12.
+- `python -m pytest -q`: 31 passed. These cover bypass, expiry, rejection, changed target and evidence, stale revision, replayed approval, ticket idempotency, malformed JSON, wrong quotes, and the persisted side effects of each.
+- **Live and replay: not measured.** No model was reachable from the build environment. Treat any live claims as unverified until `python -m evals --live` has been run.
 
-Trade-off: in rules_only mode, rollback can still be *proposed* when the code-level evidence fully supports it. Case 01 depends on this, and a human must still approve. In degraded mode, rollback is blocked.
-
-## Known limitations
-- Text rules are regex-based. A risk that neither the rules nor the model spots can still be under-triaged.
-- Matching a quote proves provenance, not that the claim is true.
-- Authentication is mocked: the operator identity is simulated.
-- Measured results: none yet. The workflow is not implemented, and no live model has been run.
+## Remaining risks
+- **The rules were written by someone who could see the 14 case texts**, so the offline 14/14 overstates how well they generalize. Expected labels are never read by the code, but the regexes were shaped around similar wording. New phrasings of privacy or data-loss reports may be missed in rules-only mode.
+- A risk missed by both the rules and the model is under-triaged. The floors cannot protect a signal that nobody detected.
+- Matching a quote proves provenance, not truth. The model can still draw wrong inferences from correctly quoted text.
+- Authentication is mocked, so an approval's operator identity is not trustworthy.
