@@ -3,9 +3,9 @@
 Relay is a local, one-page triage assistant for on-call engineers. You give it a free-text report. It gathers evidence (runbooks, past incidents, alerts, health, deploys) and asks one model for a structured assessment. It checks every citation, enforces the urgency and safety policy in code, files a mock ticket, and proposes at most one mock rollback, which a human has to approve.
 All data is fictional. Every tool is a mock. Operator identity is **simulated**: there is no real authentication.
 
-**[One-page design note](Relay-design-note.pdf)** · **[Ownership notes](OWNERSHIP.md)** · **[Watch the demo (2:41)](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**
+**[One-page design note](Relay-design-note.pdf)** · **[Ownership notes](OWNERSHIP.md)** · **[Watch the demo (2:34)](https://drive.google.com/file/d/1maw480edrBDtANbrx5QpPkcSLe0LGLoD/view?usp=sharing)**
 
-Scenes 1-3 of the demo use live Nemotron 3.5 Super VL, with the model waits sped up. Scene 4 replays an earlier real Nemotron answer that rated the same report P0 instead of P1. **It shows a human lowering that urgency, a feature since removed**: Relay no longer has any downgrade. Without a model configured, the app replays that P0 answer for the first sample (see DESIGN.md).
+Scenes 1-3 of the demo use live Nemotron 3.5 Super VL, with the model waits sped up. Scene 4 replays an earlier real Nemotron answer that rated the same report P0 instead of P1. The higher urgency stands, because Relay never lowers it. Without a model configured, the app replays that P0 answer for the first sample (see DESIGN.md).
 
 ## Setup
 Requires Python 3.11+.
