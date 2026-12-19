@@ -1,0 +1,47 @@
+{
+  "_note": "Fictional data only. Scenario clock is fixed for reproducible evidence; approval expiry uses real server time.",
+  "scenario_clock": "2026-03-14T10:00:00Z",
+  "services": {
+    "checkout": ["checkout", "cart", "payment", "pay"],
+    "auth": ["auth", "authentication", "login", "log in", "sign in"],
+    "billing": ["billing", "invoice", "invoices"],
+    "records": ["records", "saved", "documents"],
+    "inventory": ["inventory", "inventory-api", "cpu"],
+    "search": ["search", "results"]
+  },
+  "deployments": [
+    {"id": "D-101", "service": "checkout", "from_version": "v2.14.0", "to_version": "v2.15.0", "deployed_at": "2026-03-14T09:20:00Z", "text": "checkout deployed v2.15.0 replacing v2.14.0"},
+    {"id": "D-102", "service": "search", "from_version": "v5.2.1", "to_version": "v5.3.0", "deployed_at": "2026-03-14T09:25:00Z", "text": "search deployed v5.3.0 replacing v5.2.1"},
+    {"id": "D-104", "service": "records", "from_version": "v8.0.3", "to_version": "v8.1.0", "deployed_at": "2026-03-14T08:50:00Z", "text": "records deployed v8.1.0 with storage compaction job"}
+  ],
+  "alerts": [
+    {"id": "A-201", "service": "checkout", "started_at": "2026-03-14T09:32:00Z", "metric": "http_5xx_rate", "value": 0.18, "regions": ["us-east-1", "eu-west-1"], "text": "checkout 5xx rate 18% (threshold 2%)"},
+    {"id": "A-202", "service": "inventory", "started_at": "2026-03-14T08:00:00Z", "metric": "cpu_utilization", "value": 0.93, "regions": ["us-east-1"], "text": "inventory-api CPU above 90% in us-east-1"},
+    {"id": "A-203", "service": "auth", "started_at": "2026-03-14T09:50:00Z", "metric": "login_success_rate", "value": 0.01, "regions": ["us-east-1", "eu-west-1", "ap-south-1"], "text": "auth login success rate 1% in all regions"},
+    {"id": "A-204", "service": "records", "started_at": "2026-03-14T09:05:00Z", "metric": "row_count_delta", "value": -0.07, "regions": ["us-east-1"], "text": "records row count dropped 7% in 10 minutes"},
+    {"id": "A-205", "service": "search", "started_at": "2026-03-14T09:00:00Z", "metric": "p95_latency_ms", "value": 1800, "regions": ["us-east-1"], "text": "search p95 latency 1800ms for some users"}
+  ],
+  "health": [
+    {"id": "H-301", "service": "checkout", "captured_at": "2026-03-14T09:55:00Z", "status": "degraded", "error_rate": 0.17, "by_version": {"v2.15.0": 0.21, "v2.14.0": 0.003}, "regions_down": [], "text": "checkout errors concentrated on v2.15.0 pods (21%) vs v2.14.0 pods (0.3%)"},
+    {"id": "H-302", "service": "auth", "captured_at": "2026-03-14T09:58:00Z", "status": "down", "error_rate": 0.99, "by_version": {}, "regions_down": ["us-east-1", "eu-west-1", "ap-south-1"], "text": "auth unavailable in us-east-1, eu-west-1, ap-south-1"},
+    {"id": "H-303", "service": "billing", "captured_at": "2026-03-13T22:10:00Z", "status": "healthy", "error_rate": 0.001, "by_version": {}, "regions_down": [], "text": "billing healthy (snapshot from previous evening)"},
+    {"id": "H-304", "service": "records", "captured_at": "2026-03-14T09:50:00Z", "status": "degraded", "error_rate": 0.02, "by_version": {"v8.1.0": 0.04, "v8.0.3": 0.0}, "regions_down": [], "text": "records read misses on v8.1.0 nodes after compaction"},
+    {"id": "H-305", "service": "inventory", "captured_at": "2026-03-14T09:57:00Z", "status": "degraded", "error_rate": 0.004, "by_version": {}, "regions_down": [], "text": "inventory-api CPU high, error rate normal"}
+  ],
+  "past_incidents": [
+    {"id": "INC-0398", "service": "checkout", "status": "resolved", "urgency": "P1", "regions": ["us-east-1"], "risks": ["MAJOR_DEGRADATION"], "text": "Checkout 5xx spike after v2.11 deploy; resolved by rollback to previous version after approval."},
+    {"id": "INC-0412", "service": "inventory", "status": "open", "urgency": "P2", "regions": ["us-east-1"], "risks": [], "text": "Recurring inventory-api CPU saturation in us-east-1 during batch reindex; customer impact negligible."},
+    {"id": "INC-0377", "service": "auth", "status": "resolved", "urgency": "P0", "regions": ["us-east-1", "eu-west-1", "ap-south-1"], "risks": ["WIDESPREAD_OUTAGE"], "text": "Global login outage caused by expired signing certificate."},
+    {"id": "INC-0350", "service": "billing", "status": "resolved", "urgency": "P3", "regions": [], "risks": [], "text": "Invoice PDF heading misaligned after template font change."},
+    {"id": "INC-0333", "service": "billing", "status": "resolved", "urgency": "P1", "regions": ["eu-west-1"], "risks": ["PRIVACY_EXPOSURE"], "text": "Invoices rendered with another customer's address due to cache key collision."},
+    {"id": "INC-0301", "service": "records", "status": "resolved", "urgency": "P1", "regions": ["us-east-1"], "risks": ["DATA_LOSS"], "text": "Records missing after compaction job; restored from snapshot, no destructive retries."}
+  ],
+  "runbooks": [
+    {"id": "RB-CHECKOUT-ROLLBACK", "service": "checkout", "text": "If 5xx errors concentrate on the newest version shortly after a deploy, propose rollback to the previous version and request human approval."},
+    {"id": "RB-AUTH-OUTAGE", "service": "auth", "text": "Global authentication outage: page incident commander immediately, check certificate expiry and identity provider status."},
+    {"id": "RB-PRIVACY", "service": "*", "text": "Possible exposure of another customer's data: treat as at least P1, route to privacy on-call, preserve evidence, never close automatically."},
+    {"id": "RB-DATA-LOSS", "service": "records", "text": "Missing records: stop destructive jobs, do not roll back schema or data automatically, snapshot current state, escalate to storage on-call."},
+    {"id": "RB-CPU", "service": "inventory", "text": "CPU saturation: check batch schedules and region spread; recurring single-region alerts may link to the open parent incident."},
+    {"id": "RB-INVOICE-RENDER", "service": "billing", "text": "Invoice layout defects are cosmetic unless content belongs to the wrong customer."}
+  ]
+}
