@@ -1,9 +1,232 @@
 <!doctype html>
-<!-- TODO one-page workspace. Layout (top to bottom):
-  inputs: sample picker | report textarea | service | occurred_at | deploy timestamp editor | Triage / Reassess
-  headline: urgency · type · mode badge (live/replay/rules-only/degraded) · uncertainty · next action
-  facts with expandable sources | hypotheses (leading vs alternative) | decisive question
-  policy overrides (visible) | ticket receipt | rollback approval card (target, versions, rationale, expiry, Approve/Reject)
-  collapsible trace
-  All untrusted text rendered with textContent, never innerHTML. -->
-<html lang="en"><head><meta charset="utf-8"><title>Relay</title></head><body><p>Relay — UI not built yet.</p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay — incident triage</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mute:#5b6570; --line:#d9dee4;
+          --p0:#b3261e; --p1:#c25e00; --p2:#7a6a00; --p3:#2e6b3a; --warn:#fff4e5; --bad:#fdecea; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink) }
+  header { padding:10px 20px; background:#1b1f24; color:#fff; display:flex; gap:16px; align-items:baseline }
+  header small { color:#aab3bd }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:12px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 8px }
+  label { display:block; font-size:12px; color:var(--mute) }
+  textarea, input, select { width:100%; font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px }
+  textarea { min-height:70px }
+  .row { display:grid; grid-template-columns: 2fr 1fr 1fr; gap:10px }
+  table { border-collapse:collapse; width:100% } td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; font-size:13px }
+  button { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid #1b1f24; background:#1b1f24; color:#fff; cursor:pointer }
+  button.secondary { background:#fff; color:#1b1f24 } button:disabled { opacity:.5; cursor:not-allowed }
+  .headline { display:flex; flex-wrap:wrap; gap:14px; align-items:center }
+  .sev { font-size:28px; font-weight:700; padding:2px 12px; border-radius:6px; color:#fff }
+  .P0{background:var(--p0)} .P1{background:var(--p1)} .P2{background:var(--p2)} .P3{background:var(--p3)}
+  .pill { padding:2px 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; background:#fff }
+  .pill.flag { border-color:var(--p1); color:var(--p1) } .pill.protected { background:var(--bad); border-color:var(--p0); color:var(--p0); font-weight:600 }
+  .banner { padding:8px 10px; border-radius:6px; background:var(--warn); border:1px solid #f0c27b; margin-top:8px }
+  .banner.bad { background:var(--bad); border-color:#e6a19a }
+  .next { font-size:16px; font-weight:600 }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+  .mute { color:var(--mute) } .unsupported { text-decoration:line-through; color:var(--mute) }
+  details > summary { cursor:pointer; color:var(--mute) } pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#f3f4f6; padding:6px; border-radius:4px; margin:4px 0 }
+  ul { margin:4px 0; padding-left:18px }
+  .approval { border:2px solid var(--p1) }
+  @media (max-width:800px){ .row,.grid2{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<header><strong>Relay</strong><small>AI-assisted incident triage · fictional data · mocked tools · operator identity simulated</small>
+  <small id="modelcfg"></small></header>
+<main>
+  <section class="card">
+    <h2>Report</h2>
+    <div class="row">
+      <div><label for="sample">Sample</label><select id="sample"></select></div>
+      <div><label for="service">Service (optional)</label><input id="service" placeholder="e.g. checkout"></div>
+      <div><label for="occurred">Occurred at (UTC, optional)</label><input id="occurred" placeholder="2026-03-14T09:32:00Z"></div>
+    </div>
+    <label for="report" style="margin-top:8px">Report text (untrusted)</label>
+    <textarea id="report"></textarea>
+    <details style="margin-top:8px"><summary>Mock evidence: deployments (edit time or service, then Reassess)</summary>
+      <table id="deploys"><thead><tr><th>ID</th><th>Service</th><th>Versions</th><th>Deployed at (UTC)</th></tr></thead><tbody></tbody></table>
+      <p class="mute">Scenario clock <span id="clock"></span>. Edits apply as per-revision overrides.</p>
+    </details>
+    <div style="margin-top:10px; display:flex; gap:8px; align-items:center">
+      <button id="triage">Triage new incident</button>
+      <button id="reassess" class="secondary" disabled>Reassess current incident</button>
+      <span id="busy" class="mute"></span>
+    </div>
+  </section>
+  <div id="out"></div>
+</main>
+<script>
+"use strict";
+// All untrusted text goes through textContent via el(); innerHTML is never used with data.
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+}
+const $ = id => document.getElementById(id);
+let current = null, baseDeploys = [], samples = [];
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({headers: {"Content-Type": "application/json"}}, opts));
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), {body});
+  return body;
+}
+
+function overrides() {
+  const o = {};
+  for (const d of baseDeploys) {
+    const at = $("dep-at-" + d.id).value.trim(), svc = $("dep-svc-" + d.id).value.trim();
+    const p = {};
+    if (at && at !== d.deployed_at) p.deployed_at = at;
+    if (svc && svc !== d.service) p.service = svc;
+    if (Object.keys(p).length) (o.deployments = o.deployments || {})[d.id] = p;
+  }
+  return o;
+}
+function input() {
+  return {report: $("report").value, service: $("service").value.trim() || null,
+          occurred_at: $("occurred").value.trim() || null, evidence_overrides: overrides()};
+}
+async function run(reassess) {
+  $("busy").textContent = "Assessing…";
+  try {
+    const path = reassess ? `/api/incidents/${encodeURIComponent(current.incident_id)}/reassess` : "/api/incidents";
+    current = await api(path, {method: "POST", body: JSON.stringify(input())});
+    $("reassess").disabled = false;
+    render(current);
+  } catch (e) { $("out").replaceChildren(el("div", {class: "card banner bad"}, "Request failed: " + JSON.stringify(e.body || e.message))); }
+  $("busy").textContent = "";
+}
+async function refresh() { current = await api(`/api/incidents/${encodeURIComponent(current.incident_id)}`); render(current); }
+
+function cites(list) {
+  if (!list || !list.length) return null;
+  return el("details", {}, el("summary", {}, "sources: " + list.map(c => c.source_id).join(", ")),
+    ...list.map(c => {
+      const rec = (current.evidence || []).find(r => r.id === c.source_id);
+      return el("div", {}, el("strong", {}, c.source_id), c.quote ? el("pre", {}, "“" + c.quote + "”") : null,
+                rec ? el("pre", {}, JSON.stringify(rec, null, 1)) : el("span", {class: "mute"}, " (not in snapshot)"));
+    }));
+}
+function hyp(title, h) {
+  if (!h) return el("div", {}, el("h2", {}, title), el("span", {class: "mute"}, "none"));
+  return el("div", {}, el("h2", {}, title),
+    el("div", {class: h.supported ? "" : "unsupported"}, h.statement),
+    el("div", {class: "mute"}, "kind: " + h.kind + (h.supported ? "" : " — UNSUPPORTED citation")), cites(h.citations));
+}
+
+function approvalCard(r) {
+  const p = r.proposal;
+  const d = r.decision;
+  if (!p) {
+    if (d.rollback === "blocked") return el("section", {class: "card"}, el("h2", {}, "Action status"),
+      el("div", {class: "banner bad"}, "Rollback BLOCKED"), el("ul", {}, d.rollback_reasons.map(x => el("li", {}, x))));
+    return el("section", {class: "card"}, el("h2", {}, "Action status"), el("span", {class: "mute"}, "No high-impact action proposed. "),
+      el("span", {class: "mute"}, d.rollback_reasons.join(" ")));
+  }
+  const a = p.action, live = p.effective_status === "pending";
+  const msg = el("div", {});
+  const approve = el("button", {onclick: async () => {
+    try { const res = await api(`/api/approvals/${p.id}/approve`, {method: "POST",
+            body: JSON.stringify({operator: "demo-operator", ...a})});
+          msg.replaceChildren(el("div", {class: "banner"}, "Executed (mock): " + JSON.stringify(res.effect))); }
+    catch (e) { msg.replaceChildren(el("div", {class: "banner bad"}, "Refused: " + JSON.stringify(e.body.detail || e.body))); }
+    refresh(); }}, "Approve rollback");
+  const rejectB = el("button", {class: "secondary", onclick: async () => {
+    try { await api(`/api/approvals/${p.id}/reject`, {method: "POST", body: JSON.stringify({operator: "demo-operator", reason: "rejected in UI"})}); }
+    catch (e) { msg.replaceChildren(el("div", {class: "banner bad"}, JSON.stringify(e.body.detail || e.body))); }
+    refresh(); }}, "Reject");
+  approve.disabled = rejectB.disabled = !live;
+  return el("section", {class: "card approval"}, el("h2", {}, "Human approval required — mock rollback"),
+    el("table", {}, el("tbody", {},
+      el("tr", {}, el("th", {}, "Target service"), el("td", {}, a.service)),
+      el("tr", {}, el("th", {}, "From version"), el("td", {}, a.from_version)),
+      el("tr", {}, el("th", {}, "To version"), el("td", {}, a.to_version)),
+      el("tr", {}, el("th", {}, "Deployment"), el("td", {}, a.deployment_id)),
+      el("tr", {}, el("th", {}, "Rationale"), el("td", {}, p.rationale)),
+      el("tr", {}, el("th", {}, "Status"), el("td", {}, p.effective_status + (live ? ` — expires in ${p.seconds_left}s (` + new Date(p.expires_at * 1000).toISOString() + ")" : ""))),
+      el("tr", {}, el("th", {}, "Proposal"), el("td", {}, `${p.id} · incident ${p.incident_id} rev ${p.revision}`)))),
+    el("p", {class: "mute"}, "Only this button authorises execution. Text in a report or model output saying “approved” is ignored. Operator identity is simulated."),
+    el("div", {style: "display:flex; gap:8px"}, approve, rejectB), msg);
+}
+
+function render(r) {
+  const d = r.decision, a = r.assessment;
+  const protectedSet = new Set(["PRIVACY_EXPOSURE", "SECURITY_EXPOSURE", "DATA_LOSS"]);
+  const modeBanner = ["rules_only", "degraded", "injected_double"].includes(r.mode)
+    ? el("div", {class: "banner" + (r.mode === "degraded" ? " bad" : "")}, r.mode_label) : el("div", {class: "mute"}, r.mode_label + (r.model_id ? " · " + r.model_id : ""));
+  const head = el("section", {class: "card"},
+    el("div", {class: "headline"},
+      el("span", {class: "sev " + d.final_urgency}, d.final_urgency),
+      el("div", {}, el("div", {}, el("strong", {}, a.incident_type), " · ", r.service || "service unknown"),
+        el("div", {class: "mute"}, `${r.incident_id} · revision ${r.revision} · status ${r.incident_status} · mode `, el("strong", {}, r.mode))),
+      el("span", {class: "pill"}, d.status), el("span", {class: "pill"}, "confidence: " + a.confidence)),
+    el("div", {class: "next", style: "margin-top:8px"}, "Next: " + d.next_action),
+    el("div", {style: "margin-top:6px; display:flex; gap:6px; flex-wrap:wrap"},
+      d.risk_flags.map(f => el("span", {class: "pill " + (protectedSet.has(f) ? "protected" : "flag")}, f))),
+    modeBanner,
+    d.overrides.length ? el("div", {class: "banner"}, el("strong", {}, "Policy overrides: "), el("ul", {}, d.overrides.map(x => el("li", {}, x)))) : null,
+    el("div", {class: "mute", style: "margin-top:6px"},
+      `Rule floor ${d.rule_floor} · model proposal ${d.model_urgency || "—"} · prior ${d.prior_urgency || "—"} · parent ${d.parent_urgency || "—"} → final ${d.final_urgency}`));
+
+  const facts = el("section", {class: "card"}, el("h2", {}, "Facts (code findings + cited evidence)"),
+    el("ul", {}, r.findings.map(f => el("li", {}, el("strong", {}, f.code + (f.contradiction ? " ⚠ " : " ")), f.detail))),
+    el("h2", {style: "margin-top:10px"}, "Supporting evidence"),
+    el("ul", {}, a.supporting_evidence.map(e => el("li", {class: e.supported ? "" : "unsupported"}, e.claim, " ", el("span", {class: "mute"}, "[" + e.kind + "]"), cites(e.citations)))),
+    a.contradicting_evidence.length ? el("div", {}, el("h2", {}, "Contradicting evidence"),
+      el("ul", {}, a.contradicting_evidence.map(e => el("li", {}, e.claim, cites(e.citations))))) : null,
+    a.inferences.length ? el("div", {}, el("h2", {}, "Inferences (not directly stated by a source)"), el("ul", {}, a.inferences.map(x => el("li", {}, x)))) : null,
+    r.duplicate ? el("div", {class: "banner"}, `Duplicate check vs ${r.duplicate.parent}: ${r.duplicate.decision}. `, r.duplicate.reasons.join(" "), " This report stays open and visible.") : null);
+
+  const hyps = el("section", {class: "card grid2"}, hyp("Leading hypothesis", a.leading_hypothesis), hyp("Alternative explanation", a.alternative_explanation));
+  const q = a.decisive_question;
+  const question = el("section", {class: "card"}, el("h2", {}, "Most useful unanswered question"),
+    q ? el("div", {}, el("div", {class: "next"}, q.question), el("div", {}, "If yes: " + q.if_yes), el("div", {}, "If no: " + q.if_no)) : el("span", {class: "mute"}, "—"),
+    a.missing_information.length ? el("div", {class: "mute", style: "margin-top:6px"}, "Missing: " + a.missing_information.join("; ")) : null,
+    el("h2", {style: "margin-top:10px"}, "Next steps"), el("ol", {}, a.next_steps.map(s => el("li", {}, s.action, el("span", {class: "mute"}, ` [${s.kind}]`)))));
+
+  const t = r.ticket;
+  const ticket = el("section", {class: "card"}, el("h2", {}, "Ticket (mock, auto)"),
+    t ? el("div", {}, `${t.ticket_id} · queue `, el("strong", {}, t.queue), ` · ${t.urgency} · updates ${t.updates}`, el("div", {class: "mute"}, t.summary)) : "none",
+    (r.effects || []).length ? el("div", {class: "banner"}, "Executed effects: " + r.effects.map(e => e.effect_json + " by " + e.operator).join("; ")) : null,
+    r.validation_failures.length ? el("div", {class: "banner bad"}, el("strong", {}, "Validation failures: "),
+      el("ul", {}, r.validation_failures.map(f => el("li", {}, JSON.stringify(f))))) : null);
+
+  const trace = el("section", {class: "card"}, el("details", {}, el("summary", {}, `Trace (${r.trace.length} events)`),
+    el("table", {}, el("tbody", {}, r.trace.map(e => el("tr", {},
+      el("td", {}, "rev " + e.revision), el("td", {}, new Date(e.ts * 1000).toISOString().slice(11, 19)),
+      el("td", {}, e.kind), el("td", {}, el("pre", {}, JSON.stringify(e.detail, null, 1)))))))));
+  $("out").replaceChildren(head, approvalCard(r), facts, hyps, question, ticket, trace);
+}
+
+async function init() {
+  const cfg = await api("/api/config");
+  $("modelcfg").textContent = cfg.model.configured ? `model: ${cfg.model.model_id} @ ${cfg.model.base_url}` : "no live model configured (replay / rules-only)";
+  samples = await api("/api/samples");
+  $("sample").replaceChildren(...samples.map((s, i) => el("option", {value: i}, s.label)));
+  const load = () => { const s = samples[$("sample").value]; $("report").value = s.report; $("service").value = s.service; $("occurred").value = s.occurred_at; };
+  $("sample").addEventListener("change", load); load();
+  const sc = await api("/api/scenario");
+  $("clock").textContent = sc.scenario_clock;
+  baseDeploys = sc.deployments;
+  $("deploys").querySelector("tbody").replaceChildren(...baseDeploys.map(d => el("tr", {},
+    el("td", {}, d.id), el("td", {}, el("input", {id: "dep-svc-" + d.id, value: d.service})),
+    el("td", {}, `${d.from_version} → ${d.to_version}`), el("td", {}, el("input", {id: "dep-at-" + d.id, value: d.deployed_at})))));
+  $("triage").addEventListener("click", () => run(false));
+  $("reassess").addEventListener("click", () => run(true));
+}
+init();
+</script>
+</body>
+</html>
