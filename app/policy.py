@@ -41,15 +41,36 @@ def escalate_one(level: Severity) -> Severity:
 
 
 # --- Deterministic text rules. Report text is untrusted data: these only ever ADD risk. ---
+_PERSON = r"(?:account|customer|user|person|people|patient|client|member|tenant|company|organi[sz]ation|guest|shopper|employee)"
+_PDATA = (r"(?:data|details?|invoices?|orders?|address(?:es)?|names?|e-?mails?|phone|profiles?|records?|messages?|documents?|"
+          r"files?|history|statements?|cards?|accounts?|info(?:rmation)?|receipts?|bills?|purchases?|carts?|inbox|photos?)")
+_QUAL = r"(?:(?:full|home|private|personal|past|previous|order|shipping|billing|delivery|e-?mail|phone|saved|payment|credit|medical|bank)\s+)*"
+_SECRET = r"(?:api[ -]?keys?|secrets?|tokens?|passwords?|credentials?|private keys?|access keys?|signing keys?)"
+_LEAKED = r"(?:leak\w*|expos\w*|stolen|compromis\w*|committed|posted|published|public(?:ly)?)"
+_STORED = (r"(?:records?|data|files?|rows?|orders?|history|documents?|photos?|uploads?|invoices?|messages?|entries|"
+           r"transactions?|backups?|projects?|notes?|contacts?)")
+_GONE = r"(?:missing(?!\s+(?:an?|the|its|their|some)\b)|lost|deleted|disappeared|gone|vanished|wiped|erased|corrupt\w*|overwritten|no longer (?:there|exists?|appears?|shows?))"
+
 _RULES: list[tuple[RiskFlag, re.Pattern[str]]] = [
-    (RiskFlag.PRIVACY_EXPOSURE, re.compile(
-        r"another (account|customer|user)'?s?|someone else'?s|never met|belong to someone|"
-        r"other (people|customers)'?s? (data|details|invoices)|personal data|\bpii\b", re.I)),
-    (RiskFlag.SECURITY_EXPOSURE, re.compile(
-        r"unauthori[sz]ed|breach|credential(s)? (leak|exposed)|token (leak|exposed)", re.I)),
+    (RiskFlag.PRIVACY_EXPOSURE, re.compile("|".join([
+        r"another (account|customer|user)'?s?", r"(some|any)(one|body) else's", r"never met", r"personal data", r"\bpii\b",
+        r"belong(s|ing)? to (someone|somebody|another|other|a different)", r"\bstrangers?\b", r"cross[- ](tenant|account|customer)",
+        # "other customers' orders", "wrong person's home address"
+        rf"\b(another|other|different|wrong|random|unknown) {_PERSON}s?'?s?\s+{_QUAL}{_PDATA}\b",
+        r"\b(see\w*|saw|view\w*|access\w*|show\w*|open\w*|receiv\w*|got|sent)\b.{0,40}\b(each other|one another)'s",
+        rf"\b(not|isn't|aren't|wasn't|weren't) (mine|my {_QUAL}{_PDATA})\b",
+        r"\b(logged|signed) (me |us |them )?in(to)? (as |to )?(someone|somebody|another|a different|the wrong|a stranger)",
+        rf"\b(customer|user|personal|private|patient|employee)s?'?s? {_QUAL}{_PDATA}\b.{{0,40}}\b(expos\w*|leak\w*|public(ly)?|visible to)",
+        rf"\b(expos\w*|leak\w*)\b.{{0,40}}\b(customer|user|personal|private|patient|employee)s?'?s? {_QUAL}{_PDATA}\b",
+    ]), re.I)),
+    (RiskFlag.SECURITY_EXPOSURE, re.compile("|".join([
+        r"unauthori[sz]ed", r"breach", r"\bhack(ed|ers?|ing)\b", r"ransomware|malware|phishing", r"account takeover",
+        rf"\b{_SECRET}\b.{{0,30}}\b{_LEAKED}\b", rf"\b{_LEAKED}\b.{{0,30}}\b{_SECRET}\b",
+        r"suspicious (log-?ins?|sign-?ins?|access|activity)", r"without (logging in|signing in|a password|authenticat\w+)",
+        r"bypass\w*.{0,20}(auth\w*|log-?in|permissions?|mfa|2fa)",
+    ]), re.I)),
     (RiskFlag.DATA_LOSS, re.compile(
-        r"(records?|data|files?|rows?|orders?)\b.{0,40}\b(missing|lost|deleted|disappeared|gone)|"
-        r"(missing|lost|deleted|disappeared)\b.{0,40}\b(records?|data|files?)", re.I)),
+        rf"\b{_STORED}\b.{{0,40}}\b{_GONE}\b|\b{_GONE}\b.{{0,40}}\b{_STORED}\b", re.I)),
     (RiskFlag.WIDESPREAD_OUTAGE, re.compile(
         r"(unavailable|down|outage|cannot (log ?in|sign ?in)).{0,60}(all regions|globally|everyone|all users)|"
         r"(all regions|globally|everyone|all users).{0,60}(unavailable|down|outage)", re.I)),
@@ -62,7 +83,8 @@ _COSMETIC = re.compile(r"misaligned|alignment|cosmetic|typo|font|heading|colou?r
 
 
 def text_risks(report: str) -> set[RiskFlag]:
-    return {flag for flag, pat in _RULES if pat.search(report or "")}
+    text = (report or "").replace("\u2019", "'")  # curly apostrophes must not hide a match
+    return {flag for flag, pat in _RULES if pat.search(text)}
 
 
 def is_cosmetic_only(report: str, risks: Iterable[RiskFlag]) -> bool:
@@ -76,6 +98,18 @@ def rule_floor(report: str, risks: set[RiskFlag], has_error_signal: bool) -> Sev
     if not any(r in RISK_FLOOR for r in risks):
         floor = Severity.P3 if is_cosmetic_only(report, risks) and not has_error_signal else Severity.P2
     return floor
+
+
+def rollback_warnings(risks: set[RiskFlag], model_checked: bool) -> list[str]:
+    """Shown on the approval card. These inform the human; the blocks live in rules.rollback_eligibility."""
+    out = []
+    if RiskFlag.WIDESPREAD_OUTAGE in risks:
+        out.append("Widespread outage: confirm with the incident commander before approving. A rollback may be the right fix, "
+                   "but a wrong one could prolong the outage.")
+    if not model_checked:
+        out.append("No model checked this report. Read it yourself for privacy, security or data-loss risks; "
+                   "the text rules miss most unfamiliar wordings (see the held-out results under Evaluation).")
+    return out
 
 
 def decide_status(urgency: Severity, risks: set[RiskFlag], needs_info: bool) -> DecisionStatus:

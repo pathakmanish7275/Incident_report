@@ -17,14 +17,14 @@ from .rules import rollback_eligibility, rules_assessment
 from .store import add_trace, get_trace, latest_revision
 from .timeline import analyse, duplicate_candidate, evidence_risks, has_error_signal
 from .tools import create_proposal, proposal_view, upsert_ticket
-from .validation import validate
+from .validation import missing_essentials, validate
 
 MODE_LABELS = {
-    ModelMode.LIVE: "Live local model",
+    ModelMode.LIVE: "Live model",
     ModelMode.REPLAY: "Replay of a genuine recorded model response",
     ModelMode.RULES_ONLY: "Rules only — no model consulted. Hypotheses are deterministic heuristics; "
-                          "risks the rules do not recognise may be missed.",
-    ModelMode.DEGRADED: "DEGRADED — the model failed. Rule findings and prior risks retained; "
+                          "the text rules miss most unfamiliar risk wordings, so read the report yourself.",
+    ModelMode.DEGRADED: "DEGRADED — the model failed or returned no usable assessment. Rule findings and prior risks retained; "
                         "human investigation requested; rollback blocked.",
     ModelMode.INJECTED: "Injected test double (fault/safety testing only — not a model).",
 }
@@ -34,8 +34,35 @@ class Env:
     """Injectable dependencies: model client, replay store, clock (real server time for approvals)."""
 
     def __init__(self, client: ModelClient | None = None, replay: ReplayStore | None = None,
-                 now: Callable[[], float] = time.time, record: bool = False):
-        self.client, self.replay, self.now, self.record = client, replay, now, record
+                 now: Callable[[], float] = time.time, record: bool = False,
+                 on_stage: Callable[[list[dict]], None] | None = None):
+        self.client, self.replay, self.now, self.record, self.on_stage = client, replay, now, record, on_stage
+
+
+class _Stages:
+    """Measured wall-clock time per workflow stage, reported as each one starts and finishes."""
+
+    def __init__(self, callback: Callable[[list[dict]], None] | None):
+        self.items, self._callback, self._t = [], callback, 0.0
+
+    def _close(self) -> None:
+        if self.items and self.items[-1]["ms"] is None:
+            self.items[-1]["ms"] = round((time.perf_counter() - self._t) * 1000, 2)
+
+    def _report(self) -> None:
+        if self._callback:
+            self._callback([dict(x) for x in self.items])
+
+    def start(self, name: str) -> None:
+        self._close()
+        self.items.append({"name": name, "ms": None})
+        self._t = time.perf_counter()
+        self._report()
+
+    def finish(self) -> list[dict]:
+        self._close()
+        self._report()
+        return self.items
 
 
 def _needs_info(report: str, service: str | None, risks: set[RiskFlag]) -> bool:
@@ -106,11 +133,14 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
     trace("input", {"service": inp.service, "occurred_at": inp.occurred_at, "report_chars": len(inp.report),
                     "evidence_overrides": inp.evidence_overrides})
 
+    stages = _Stages(env.on_stage)
     # --- evidence + deterministic findings ---
+    stages.start("Retrieve evidence")
     scenario, service, snap, findings = _snapshot_for(inp, prior_risks)
     trace("evidence_retrieved", {"scenario_clock": snap.scenario_clock, "service": service, "ids": snap.ids(),
                                  "fingerprint": snap.fingerprint()})
     trace("timeline_findings", [f.model_dump() for f in findings])
+    stages.start("Check timeline and rules")
     rule_risks = policy.text_risks(inp.report) | evidence_risks(snap)
     dup = duplicate_candidate(snap, scenario, rule_risks)
     if dup:
@@ -126,8 +156,10 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
                               "needs_information": needs_info})
 
     # --- model (live / replay / injected) or rules only ---
+    stages.start("Model assessment")
     mode, model_id, raw_text, failures = ModelMode.RULES_ONLY, None, None, []
     model_a: Assessment | None = None
+    signals: Assessment | None = None  # risk flags and urgency survive even when the assessment is unusable
     user_msg = build_user_message(inp.report, service, inp.occurred_at, snap, findings)
     reply = None
     if env.client is not None:
@@ -144,11 +176,16 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
         if reply:
             mode = ModelMode.REPLAY
     if reply is not None:
+        stages.start("Validate response")
         model_id, raw_text = reply.model_id, reply.raw_text
         vr = validate(reply.raw_text, snap)
         failures += vr.failures
-        model_a = vr.assessment
-        if model_a is None:  # unparsable: the model gave us nothing usable
+        model_a = signals = vr.assessment
+        missing = missing_essentials(model_a) if model_a else []
+        if missing:
+            failures.append({"code": "incomplete_assessment", "missing": missing})
+            model_a = None
+        if model_a is None:  # unparsable or incomplete: the model gave us nothing usable
             injected = mode == ModelMode.INJECTED
             mode = ModelMode.DEGRADED
             if injected:
@@ -157,8 +194,9 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
                          "outcome": "ok" if model_a else ("none" if mode == ModelMode.RULES_ONLY else "failed")})
 
     # --- policy (code decides) ---
-    model_level = model_a.proposed_urgency if model_a else None
-    model_risks = set(model_a.risk_flags) if model_a else set()
+    stages.start("Apply policy")
+    model_level = signals.proposed_urgency if signals else None
+    model_risks = set(signals.risk_flags) if signals else set()
     parent_level = Severity(dup["parent_urgency"]) if dup and dup["decision"] == "linked" else None
     final, risks, overrides = policy.combine(rule_level=rule_level, rule_risks=rule_risks, model_level=model_level,
                                              model_risks=model_risks, prior_level=prior_level, prior_risks=prior_risks,
@@ -177,7 +215,7 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
         # Code-level guards on the model's narrative.
         lead = model_a.leading_hypothesis
         lead_kind = (lead.kind if lead else "").lower()
-        if lead and ("deploy" in lead_kind or "regression" in lead_kind):
+        if lead and lead_kind != "not_deploy" and ("deploy" in lead_kind or "regression" in lead_kind):
             lead.kind = "deploy_regression"
             if rb_action is None or any(f.code in ("DEPLOY_AFTER_ONSET", "CONTRADICTORY_OBSERVATION") for f in findings):
                 failures.append({"code": "hypothesis_contradicts_timeline",
@@ -206,10 +244,13 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
                               protected=bool(risks & policy.PROTECTED), rule_floor=rule_level, model_urgency=model_level,
                               prior_urgency=prior_level, parent_urgency=parent_level, overrides=overrides,
                               reasons=[f"Rule floor {rule_level.value}", *(f"Risk {r.value}" for r in sorted(risks, key=lambda r: r.value))],
-                              rollback=rb_status, rollback_reasons=rb_reasons)
+                              rollback=rb_status, rollback_reasons=rb_reasons,
+                              rollback_warnings=(policy.rollback_warnings(risks, mode != ModelMode.RULES_ONLY)
+                                                 if rb_status == "pending_approval" else []))
     decision.next_action = _next_action(final, risks, status.value, rb_status, mode)
     trace("policy_decision", decision.model_dump(mode="json"))
 
+    stages.start("File ticket and propose action")
     # --- tools: ticket (always), rollback proposal (only if eligible) ---
     summary = (f"[{final.value}] {service or 'unknown service'} — {display.incident_type} — {incident_id} rev {revision}"
                + (" — model degraded, human investigation requested" if mode == ModelMode.DEGRADED else ""))
@@ -229,11 +270,11 @@ def triage(db: sqlite3.Connection, inp: TriageInput, env: Env | None = None, inc
         "service": service, "input": inp.model_dump(),
         "decision": decision.model_dump(mode="json"),
         "model_proposal": ({"urgency": model_level.value if model_level else None,
-                            "risk_flags": sorted(r.value for r in model_risks)} if model_a else None),
+                            "risk_flags": sorted(r.value for r in model_risks)} if signals else None),
         "assessment": display.model_dump(mode="json"), "assessment_source": source,
         "cited_ids": _cited_ids(display), "findings": [f.model_dump() for f in findings],
         "evidence": snap.records(), "duplicate": dup, "ticket": ticket, "proposal": proposal,
-        "validation_failures": failures,
+        "validation_failures": failures, "stages": stages.finish(),
     }
     db.execute("INSERT INTO revisions(incident_id, revision, input_json, snapshot_json, result_json, created_at) "
                "VALUES (?,?,?,?,?,?)", (incident_id, revision, inp.model_dump_json(), json.dumps(snap.to_dict()),

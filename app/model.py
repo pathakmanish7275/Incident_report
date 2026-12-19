@@ -21,7 +21,7 @@ from typing import Protocol
 
 import httpx
 
-PROMPT_VERSION = "relay-assess-v1"
+PROMPT_VERSION = "relay-assess-v2"
 RECORDINGS_DIR = Path(__file__).resolve().parent.parent / "evals" / "recordings"
 
 

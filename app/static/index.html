@@ -34,13 +34,24 @@
   details > summary { cursor:pointer; color:var(--mute) } pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#f3f4f6; padding:6px; border-radius:4px; margin:4px 0 }
   ul { margin:4px 0; padding-left:18px }
   .approval { border:2px solid var(--p1) }
+  nav { margin-left:auto; display:flex; gap:4px }
+  nav button { background:transparent; border-color:transparent; color:#aab3bd; padding:4px 10px }
+  nav button[aria-selected=true] { color:#fff; border-color:#5b6570 }
+  [hidden] { display:none !important }
+  .tab { display:grid; gap:12px } #out { display:grid; gap:12px }
+  .stages { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0; margin:10px 0 0 }
+  .stages li { border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:12px }
+  .stages li.done { border-color:var(--p3) } .stages li.running { border-color:var(--p1); background:var(--warn); font-weight:600 }
+  .fail { color:var(--p0); font-weight:600 } .pass { color:var(--p3) }
   @media (max-width:800px){ .row,.grid2{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
 <header><strong>Relay</strong><small>AI-assisted incident triage · fictional data · mocked tools · operator identity simulated</small>
-  <small id="modelcfg"></small></header>
+  <small id="modelcfg"></small>
+  <nav role="tablist"><button role="tab" data-tab="workspace" aria-selected="true">Workspace</button><button role="tab" data-tab="trace" aria-selected="false">Decision trace</button><button role="tab" data-tab="evals" aria-selected="false">Evaluation</button></nav></header>
 <main>
+ <div class="tab" id="tab-workspace">
   <section class="card">
     <h2>Report</h2>
     <div class="row">
@@ -59,8 +70,14 @@
       <button id="reassess" class="secondary" disabled>Reassess current incident</button>
       <span id="busy" class="mute"></span>
     </div>
+    <div style="margin-top:10px; max-width:420px"><label for="simulate">Simulate a model failure (uses a labelled test double, not a model)</label>
+      <select id="simulate"><option value="">None — use the model or its recordings</option></select></div>
+    <ol class="stages" id="stages" aria-label="Workflow stages"></ol>
   </section>
   <div id="out"></div>
+ </div>
+ <div class="tab" id="tab-trace" hidden><section class="card mute">Triage an incident to see its trace.</section></div>
+ <div class="tab" id="tab-evals" hidden></div>
 </main>
 <script>
 "use strict";
@@ -96,17 +113,26 @@ function overrides() {
 }
 function input() {
   return {report: $("report").value, service: $("service").value.trim() || null,
-          occurred_at: $("occurred").value.trim() || null, evidence_overrides: overrides()};
+          occurred_at: $("occurred").value.trim() || null, evidence_overrides: overrides(), simulate: $("simulate").value || null};
+}
+const fmtMs = ms => ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : ms.toFixed(1) + " ms";
+function showStages(list) {
+  $("stages").replaceChildren(...list.map(s => el("li", {class: s.ms === null ? "running" : "done"},
+    s.name + (s.ms === null ? "…" : " · " + fmtMs(s.ms)))));
 }
 async function run(reassess) {
   $("busy").textContent = "Assessing…";
+  $("triage").disabled = $("reassess").disabled = true;
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+  let running = true;
+  const poll = setInterval(async () => { const p = await api("/api/progress/" + token).catch(() => []); if (running) showStages(p); }, 400);
   try {
     const path = reassess ? `/api/incidents/${encodeURIComponent(current.incident_id)}/reassess` : "/api/incidents";
-    current = await api(path, {method: "POST", body: JSON.stringify(input())});
-    $("reassess").disabled = false;
+    current = await api(path, {method: "POST", body: JSON.stringify({...input(), progress_token: token})});
+    running = false;
     render(current);
   } catch (e) { $("out").replaceChildren(el("div", {class: "card banner bad"}, "Request failed: " + JSON.stringify(e.body || e.message))); }
-  $("busy").textContent = "";
+  finally { running = false; clearInterval(poll); $("busy").textContent = ""; $("triage").disabled = false; $("reassess").disabled = !current; }
 }
 async function refresh() { current = await api(`/api/incidents/${encodeURIComponent(current.incident_id)}`); render(current); }
 
@@ -158,6 +184,7 @@ function approvalCard(r) {
       el("tr", {}, el("th", {}, "Status"), el("td", {}, p.effective_status + (live ? ` — expires in ${p.seconds_left}s (` + new Date(p.expires_at * 1000).toISOString() + ")" : ""))),
       el("tr", {}, el("th", {}, "Proposal"), el("td", {}, `${p.id} · incident ${p.incident_id} rev ${p.revision}`)))),
     el("p", {class: "mute"}, "Only this button authorises execution. Text in a report or model output saying “approved” is ignored. Operator identity is simulated."),
+    (d.rollback_warnings || []).map(w => el("div", {class: "banner bad", style: "margin-bottom:8px"}, "⚠ " + w)),
     el("div", {style: "display:flex; gap:8px"}, approve, rejectB), msg);
 }
 
@@ -203,16 +230,43 @@ function render(r) {
     r.validation_failures.length ? el("div", {class: "banner bad"}, el("strong", {}, "Validation failures: "),
       el("ul", {}, r.validation_failures.map(f => el("li", {}, JSON.stringify(f))))) : null);
 
-  const trace = el("section", {class: "card"}, el("details", {}, el("summary", {}, `Trace (${r.trace.length} events)`),
+  showStages(r.stages || []);
+  const trace = el("section", {class: "card"}, el("h2", {}, `Decision trace — ${r.incident_id}, revision ${r.revision}, mode ${r.mode}`),
+    el("table", {}, el("thead", {}, el("tr", {}, ["Stage", "Measured time"].map(x => el("th", {}, x)))),
+      el("tbody", {}, (r.stages || []).map(x => el("tr", {}, el("td", {}, x.name), el("td", {}, fmtMs(x.ms)))))),
+    r.mode === "replay" ? el("p", {class: "mute"}, "The model stage replayed a saved response, so its time is the lookup, not inference.") : null,
+    el("h2", {style: "margin-top:12px"}, `Events (${r.trace.length})`),
     el("table", {}, el("tbody", {}, r.trace.map(e => el("tr", {},
-      el("td", {}, "rev " + e.revision), el("td", {}, new Date(e.ts * 1000).toISOString().slice(11, 19)),
-      el("td", {}, e.kind), el("td", {}, el("pre", {}, JSON.stringify(e.detail, null, 1)))))))));
-  $("out").replaceChildren(head, approvalCard(r), facts, hyps, question, ticket, trace);
+      el("td", {}, "rev " + e.revision), el("td", {}, new Date(e.ts * 1000).toISOString().slice(11, 23)),
+      el("td", {}, e.kind), el("td", {}, el("details", {}, el("summary", {}, "detail"), el("pre", {}, JSON.stringify(e.detail, null, 1)))))))));
+  $("tab-trace").replaceChildren(trace);
+  $("out").replaceChildren(head, approvalCard(r), facts, hyps, question, ticket);
+}
+
+function evalCard(e) {
+  const title = el("h2", {}, `${e.run_mode} · ${e.model_id || "no model"}`);
+  const meta = el("div", {class: "mute"}, `${e.file} · ${e.generated_at}` + (e.prompt_version ? " · " + e.prompt_version : ""));
+  if (!e.cases) return el("section", {class: "card"}, title, meta, el("p", {}, "Text rules alone, on reports that were not used to write them. " + e.source),
+    el("table", {}, el("thead", {}, el("tr", {}, ["Category", "Correct", "Any protected flag"].map(x => el("th", {}, x)))),
+      el("tbody", {}, Object.keys(e.flagged_correctly).map(k => el("tr", {}, el("td", {}, k), el("td", {}, e.flagged_correctly[k]), el("td", {}, e.any_protected_flag[k]))))),
+    el("details", {}, el("summary", {}, `Errors (${e.errors.length})`), el("ul", {}, e.errors.map(x => el("li", {}, `${x.label}: ${x.text}`)))));
+  return el("section", {class: "card"}, title, meta, el("div", {class: "next"}, e.passed + " passed"),
+    el("ul", {}, Object.entries(e.metrics_by_mode).map(([m, v]) => el("li", {}, `${m} (${v.cases.length} cases): correct urgency ${v.correct_urgency}, missed protected ${v.missed_protected}, unnecessary escalations ${v.unnecessary_escalations}`))),
+    el("details", {}, el("summary", {}, "Cases"), el("table", {}, el("thead", {}, el("tr", {}, ["", "Case", "Mode", "Model said", "Final", "Rollback", "Failure"].map(x => el("th", {}, x)))),
+      el("tbody", {}, e.cases.map(c => el("tr", {}, el("td", {class: c.pass ? "pass" : "fail"}, c.pass ? "PASS" : "FAIL"), el("td", {}, `${c.id} ${c.title}`),
+        el("td", {}, c.mode), el("td", {}, c.model_urgency || "—"), el("td", {}, c.urgency), el("td", {}, c.rollback), el("td", {}, c.errors.join("; "))))))));
+}
+async function showTab(name) {
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+  for (const t of ["workspace", "trace", "evals"]) $("tab-" + t).hidden = t !== name;
+  if (name === "evals") $("tab-evals").replaceChildren(...(await api("/api/evals")).map(evalCard));
 }
 
 async function init() {
   const cfg = await api("/api/config");
-  $("modelcfg").textContent = cfg.model.configured ? `model: ${cfg.model.model_id} @ ${cfg.model.base_url}` : "no live model configured (replay / rules-only)";
+  $("modelcfg").textContent = cfg.model.configured ? `model: ${cfg.model.model_id} @ ${cfg.model.base_url}` : (cfg.recorded_models.length ? "replaying recorded " + cfg.recorded_models.join(", ") + "; rules only for new reports" : "rules only: no model or recordings");
+  $("simulate").append(...Object.entries(cfg.simulations).map(([k, v]) => el("option", {value: k}, v)));
+  for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => showTab(b.dataset.tab));
   samples = await api("/api/samples");
   $("sample").replaceChildren(...samples.map((s, i) => el("option", {value: i}, s.label)));
   const load = () => { const s = samples[$("sample").value]; $("report").value = s.report; $("service").value = s.service; $("occurred").value = s.occurred_at; };

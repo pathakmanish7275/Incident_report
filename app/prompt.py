@@ -20,6 +20,14 @@ Return ONLY one JSON object with these keys:
  missing_information [string],
  next_steps [{order, action, kind: investigate|communicate|escalate|rollback|gather_info|other, citations:[source_id]}],
  decisive_question {question, if_yes, if_no}  (the single question most likely to change the decision)
+Every hypothesis "kind" must be exactly one of these labels:
+ deploy_regression (a recent deployment of the affected service caused it),
+ not_deploy (evidence rules out the deployment as the initial cause),
+ outage (service unavailable, cause not attributed to a deployment),
+ privacy (someone's data may be visible to another person),
+ data_loss (saved data may be missing or lost),
+ cosmetic (display or layout defect only),
+ other (a specific cause not covered above), unknown (cause not identifiable from the evidence).
 Rules: cite only source_id values present in <evidence>; every quote must be copied verbatim from that source.
 P0 widespread critical outage; P1 major degradation, possible privacy/security exposure or data loss;
 P2 limited or unclear impact; P3 confirmed cosmetic. When unsure, say what is missing."""

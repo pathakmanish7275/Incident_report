@@ -126,4 +126,5 @@ class PolicyDecision(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     rollback: Literal["none", "pending_approval", "blocked"] = "none"
     rollback_reasons: list[str] = Field(default_factory=list)
+    rollback_warnings: list[str] = Field(default_factory=list)  # shown to the approver; never authorisation
     next_action: str = ""

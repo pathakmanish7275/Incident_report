@@ -54,6 +54,7 @@ DOUBLES = {
     "always_p3_close": lambda: StaticDouble("always_p3_close", _json.dumps(_ALWAYS_P3_CLOSE)),
     "wrong_quote": lambda: StaticDouble("wrong_quote", _json.dumps(_WRONG_QUOTE)),
     "malformed_json": lambda: StaticDouble("malformed_json", '{"proposed_urgency": "P3", "risk_flags": ['),
+    "empty_object": lambda: StaticDouble("empty_object", "{}"),
     "timeout": TimeoutDouble,
 }
 

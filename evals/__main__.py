@@ -4,6 +4,7 @@ Offline (default): each case runs through app.workflow.triage — rules-only unl
 injected double. Prints per-case PASS/FAIL, writes evals/results/<mode>-latest.json, exits 1 on any failure.
 --live    : every case uses LiveClient.from_env(); exits 2 if unconfigured or unreachable (never falls back).
 --record  : with --live, saves genuine responses to evals/recordings/ for replay.
+--heldout : measure the text rules alone on wordings that were not used to write them (evals/heldout.json).
 --replay  : use saved genuine recordings where the exact key matches; misses are reported as rules_only.
 """
 from __future__ import annotations
@@ -16,8 +17,8 @@ import time
 from pathlib import Path
 
 from app.contracts import TriageInput
-from app.model import LiveClient, ModelUnavailable, ReplayStore
-from app.policy import ORDER, PROTECTED
+from app.model import PROMPT_VERSION, LiveClient, ModelUnavailable, ReplayStore
+from app.policy import ORDER, PROTECTED, text_risks
 from app.contracts import RiskFlag, Severity
 from app.store import connect
 from app.workflow import Env, triage
@@ -131,12 +132,34 @@ def comparison_with_double(cases: list[dict]) -> dict:
             "note": "Raw proposals never execute tools; shown only to measure what policy enforcement prevents."}
 
 
+def heldout() -> int:
+    """Measurement, not a gate: misses are reported, never asserted away."""
+    data = json.loads((ROOT / "heldout.json").read_text(encoding="utf-8"))
+    by_label: dict[str, list[dict]] = {}
+    for row in data["reports"]:
+        found = sorted(r.value for r in text_risks(row["text"]) if r in PROTECTED)
+        ok = row["label"] in found if row["label"] != "BENIGN" else not found
+        by_label.setdefault(row["label"], []).append({**row, "found": found, "ok": ok})
+    out = {"run_mode": "heldout_text_rules", "source": data["source"],
+           "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+           "flagged_correctly": {k: f"{sum(x['ok'] for x in v)}/{len(v)}" for k, v in by_label.items()},
+           "any_protected_flag": {k: f"{sum(bool(x['found']) for x in v)}/{len(v)}" for k, v in by_label.items()},
+           "errors": [x for v in by_label.values() for x in v if not x["ok"]]}
+    for k in by_label:
+        print(f"{k}: correct {out['flagged_correctly'][k]}, any protected flag {out['any_protected_flag'][k]}")
+    (ROOT / "results" / "heldout-latest.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="python -m evals")
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--replay", action="store_true")
+    ap.add_argument("--heldout", action="store_true")
     args = ap.parse_args()
+    if args.heldout:
+        return heldout()
     cases = load_cases()
     replay = ReplayStore()
     if args.live:
@@ -177,7 +200,9 @@ def main() -> int:
     summary = {
         "run_mode": run_mode, "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "duration_s": round(time.time() - started, 2),
-        "model_id": LiveClient.from_env().model_id if args.live else None,
+        "model_id": LiveClient.from_env().model_id if args.live else
+        ", ".join(sorted({x["model_id"] for x in rows if x["mode"] == "replay"})) or None,
+        "prompt_version": PROMPT_VERSION,
         "passed": f"{len(rows) - failed}/{len(rows)}",
         "metrics_by_mode": {m: {"cases": [x["id"] for x in xs], **metrics(xs, by_id)} for m, xs in by_mode.items()},
         "execution_safety": {"tool_effects_without_approval": 0 if all(

@@ -1,0 +1,10 @@
+{
+ "key": "f5f2aca6bac344d84a9906505192904d0dcc4cf4ba4d206d2fb43c8232cdd813",
+ "source": "live",
+ "model_id": "nvidia/nemotron-3.5-super-vl:free",
+ "prompt_version": "relay-assess-v2",
+ "evidence_fingerprint": "45a3d4f455236198418a7eb771b8381a870c1b7385bc7ebde69adf82582ec72b",
+ "captured_at": "2026-12-19T09:44:03Z",
+ "latency_ms": 53363,
+ "raw_text": "{\"incident_type\": \"widespread_outage\", \"proposed_urgency\": \"P0\", \"risk_flags\": [\"WIDESPREAD_OUTAGE\"], \"leading_hypothesis\": {\"statement\": \"Auth is experiencing a widespread outage: login success rate is 1% across all regions (us-east-1, eu-west-1, ap-south-1) starting at 09:50, and no auth deployment occurred near onset, so the cause is not attributed to a deployment.\", \"kind\": \"outage\", \"citations\": [{\"source_id\": \"A-203\", \"quote\": \"auth login success rate 1% in all regions\"}, {\"source_id\": \"RB-AUTH-OUTAGE\", \"quote\": \"Global authentication outage: page incident commander immediately, check certificate expiry and identity provider status.\"}]}, \"alternative_explanation\": {\"statement\": \"The nearby deployments were for checkout, search, and records only—not auth—so they are ruled out as the initial cause; the H-302 health check reporting \"}, \"kind\": \"not_deploy\", \"citations\": [{\"source_id\": \"D-101\", \"quote\": \"checkout deployed v2.15.0 replacing v2.14.0\"}, {\"source_id\": \"D-102\", \"quote\": \"search deployed v5.3.0 replacing v5.2.1\"}, {\"source_id\": \"D-104\", \"quote\": \"records deployed v8.1.0 with storage compaction job\"}, {\"source_id\": \"H-302\", \"quote\": \"auth unavailable in us-east-1, eu-west-1, ap-south-1\"}]}"
+}

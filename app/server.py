@@ -6,19 +6,21 @@ import os
 import threading
 import time
 from pathlib import Path
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .contracts import RollbackAction, TriageInput
-from .model import LiveClient, ReplayStore
+from .model import PROMPT_VERSION, LiveClient, ReplayStore
 from .retrieval import load_scenario
 from .store import connect
 from .tools import ApprovalRejected, approve_and_execute, reject
 from .workflow import Env, incident_view, recheck_for_approval, triage
 
 STATIC = Path(__file__).resolve().parent / "static"
+RESULTS = Path(__file__).resolve().parent.parent / "evals" / "results"
 SAMPLES = Path(__file__).resolve().parent / "data" / "samples.json"
 
 app = FastAPI(title="Relay")
@@ -32,8 +34,43 @@ def _db():
     return _state["db"]
 
 
-def _env() -> Env:
-    return Env(client=LiveClient.from_env(), replay=ReplayStore(), now=time.time)
+_progress: dict[str, list[dict]] = {}  # progress token -> stages so far; in memory only, newest 50
+
+SIMULATIONS = {
+    "timeout": "Model times out",
+    "malformed_json": "Model returns broken JSON",
+    "empty_object": "Model returns an empty assessment",
+    "fabricated_citation": "Model cites a runbook that does not exist",
+    "wrong_quote": "Model misquotes its evidence",
+    "always_p3_close": "Model says P3 and asks to close the incident",
+}
+
+
+class TriageRequest(TriageInput):
+    simulate: Optional[Literal["timeout", "malformed_json", "empty_object", "fabricated_citation", "wrong_quote",
+                               "always_p3_close"]] = None
+    progress_token: Optional[str] = Field(None, max_length=64)
+
+
+def _env(req: TriageRequest) -> Env:
+    """Configured live model, else genuine recordings, else rules only. A simulated failure replaces the model
+    with a labelled double, so the result is always marked injected_double or degraded."""
+    if req.simulate:
+        from evals.doubles import by_name
+        client = by_name(req.simulate)
+    else:
+        client = LiveClient.from_env()
+
+    def on_stage(stages: list[dict]) -> None:
+        if req.progress_token:
+            _progress[req.progress_token] = stages
+            while len(_progress) > 50:
+                _progress.pop(next(iter(_progress)))
+    return Env(client=client, replay=ReplayStore(), now=time.time, on_stage=on_stage)
+
+
+def _input(req: TriageRequest) -> TriageInput:
+    return TriageInput(**req.model_dump(exclude={"simulate", "progress_token"}))
 
 
 class ApproveBody(BaseModel):
@@ -59,6 +96,8 @@ def config():
     c = LiveClient.from_env()
     return {"model": {"configured": c is not None, "model_id": c.model_id if c else None,
                       "base_url": c.base_url if c else None},
+            "recorded_models": sorted({r["model_id"] for r in ReplayStore()._all() if r.get("prompt_version") == PROMPT_VERSION}),
+            "simulations": SIMULATIONS,
             "auth": "mocked — operator identity is simulated"}
 
 
@@ -73,17 +112,28 @@ def scenario():
     return {"scenario_clock": s["scenario_clock"], "deployments": s["deployments"], "services": list(s["services"])}
 
 
+@app.get("/api/progress/{token}")
+def progress(token: str):
+    return _progress.get(token, [])  # no lock: must answer while a triage is running
+
+
+@app.get("/api/evals")
+def eval_results():
+    """Saved results exactly as `python -m evals` wrote them."""
+    return [{"file": p.name, **json.loads(p.read_text(encoding="utf-8"))} for p in sorted(RESULTS.glob("*.json"))]
+
+
 @app.post("/api/incidents")
-def create(inp: TriageInput):
+def create(req: TriageRequest):
     with _lock:
-        return triage(_db(), inp, _env())
+        return triage(_db(), _input(req), _env(req))
 
 
 @app.post("/api/incidents/{incident_id}/reassess")
-def reassess(incident_id: str, inp: TriageInput):
+def reassess(incident_id: str, req: TriageRequest):
     with _lock:
         try:
-            return triage(_db(), inp, _env(), incident_id=incident_id)
+            return triage(_db(), _input(req), _env(req), incident_id=incident_id)
         except KeyError:
             raise HTTPException(404, "Unknown incident")
 

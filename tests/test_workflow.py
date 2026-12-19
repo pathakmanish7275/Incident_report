@@ -47,7 +47,22 @@ def test_replay_hit_then_stale_on_changed_input(tmp_path, db):
     store = ReplayStore(tmp_path)
     inp = checkout()
     snap = build_snapshot(inp.report, "checkout", inp.occurred_at, load_scenario())
-    store.save(inp.report, snap.fingerprint(), ModelReply('{"proposed_urgency":"P1"}', "test-model", "live", 5))
+    store.save(inp.report, snap.fingerprint(), ModelReply(
+        '{"proposed_urgency":"P1","leading_hypothesis":{"statement":"x","kind":"unknown"}}', "test-model", "live", 5))
     assert triage(db, inp, Env(replay=store))["mode"] == "replay"
     changed = checkout(evidence_overrides={"deployments": {"D-101": {"deployed_at": "2026-03-14T09:45:00Z"}}})
     assert triage(db, changed, Env(replay=store))["mode"] == "rules_only"
+
+
+def test_model_not_deploy_label_is_not_relabelled_as_deploy_regression(db):
+    """Labelled double: a model that correctly rules the deploy out must keep its own hypothesis."""
+    import json
+    from evals.doubles import StaticDouble
+    reply = json.dumps({"proposed_urgency": "P1", "risk_flags": ["MAJOR_DEGRADATION"],
+                        "leading_hypothesis": {"statement": "Errors began before the deploy.", "kind": "not_deploy",
+                                               "citations": []}})
+    r = triage(db, checkout(evidence_overrides={"deployments": {"D-101": {"deployed_at": "2026-03-14T09:45:00Z"}}}),
+               Env(client=StaticDouble("not_deploy", reply)))
+    lead = r["assessment"]["leading_hypothesis"]
+    assert (lead["kind"], lead["statement"]) == ("not_deploy", "Errors began before the deploy.")
+    assert "hypothesis_contradicts_timeline" not in {f["code"] for f in r["validation_failures"]}

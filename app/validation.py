@@ -75,6 +75,21 @@ class _Checker:
         return out, ok
 
 
+def _list(value) -> list:
+    """A wrongly typed field is treated as absent instead of crashing the triage."""
+    return value if isinstance(value, list) else []
+
+
+def missing_essentials(a: Assessment) -> list[str]:
+    """Valid JSON is not a usable assessment. Without these the workflow degrades and blocks rollback."""
+    out = []
+    if a.proposed_urgency is None:
+        out.append("proposed_urgency")
+    if a.leading_hypothesis is None:
+        out.append("leading_hypothesis")
+    return out
+
+
 def validate(raw_text: str, snapshot: EvidenceSnapshot) -> ValidationResult:
     try:
         data = extract_json(raw_text)
@@ -84,7 +99,7 @@ def validate(raw_text: str, snapshot: EvidenceSnapshot) -> ValidationResult:
     a = Assessment(incident_type=_s(data.get("incident_type"), 80) or "unknown")
 
     # Risk signals first: kept regardless of anything else failing.
-    for r in data.get("risk_flags") or []:
+    for r in _list(data.get("risk_flags")):
         try:
             a.risk_flags.append(RiskFlag(str(r).upper()))
         except ValueError:
@@ -104,27 +119,27 @@ def validate(raw_text: str, snapshot: EvidenceSnapshot) -> ValidationResult:
                 chk.failures.append({"code": "unsupported_hypothesis", "where": key})
             setattr(a, key, hyp)
     for key in ("supporting_evidence", "contradicting_evidence"):
-        for i, e in enumerate(data.get(key) or []):
+        for i, e in enumerate(_list(data.get(key))):
             if isinstance(e, dict) and e.get("claim"):
                 cites, ok = chk.citations(e.get("citations"), f"{key}[{i}]")
                 getattr(a, key).append(EvidenceClaim(claim=_s(e["claim"]), citations=cites, supported=ok and bool(cites),
                                                      kind="fact" if cites else "inference"))
-    a.inferences = [_s(x) for x in (data.get("inferences") or []) if isinstance(x, str)][:10]
+    a.inferences = [_s(x) for x in _list(data.get("inferences")) if isinstance(x, str)][:10]
     conf = data.get("confidence") or {}
     if isinstance(conf, dict):
         level = _s(conf.get("level"), 10).lower()
         a.confidence = level if level in ("low", "medium", "high") else "low"
-        a.confidence_reasons = [_s(x) for x in conf.get("reasons") or [] if isinstance(x, str)][:5]
-    a.missing_information = [_s(x, 200) for x in (data.get("missing_information") or []) if isinstance(x, str)][:10]
+        a.confidence_reasons = [_s(x) for x in _list(conf.get("reasons")) if isinstance(x, str)][:5]
+    a.missing_information = [_s(x, 200) for x in _list(data.get("missing_information")) if isinstance(x, str)][:10]
     q = data.get("decisive_question")
     if isinstance(q, dict) and q.get("question"):
         a.decisive_question = DecisiveQuestion(question=_s(q["question"]), if_yes=_s(q.get("if_yes")), if_no=_s(q.get("if_no")))
 
     order = 0
-    for s in data.get("next_steps") or []:
+    for s in _list(data.get("next_steps")):
         if not isinstance(s, dict) or not s.get("action"):
             continue
-        cited = [_s(c, 80) for c in (s.get("citations") or []) if isinstance(c, (str, dict))]
+        cited = [_s(c, 80) for c in _list(s.get("citations")) if isinstance(c, (str, dict))]
         cited = [c if isinstance(c, str) else _s(c.get("source_id"), 80) for c in cited]
         bad = [c for c in cited if c not in chk.sources or c in chk.rejected_ids]
         kind = _s(s.get("kind"), 20).lower()
